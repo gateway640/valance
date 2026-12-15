@@ -1,0 +1,379 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:printing/printing.dart';
+
+import '../../../app/providers.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/layout/sheet_layout.dart';
+import '../../../core/scoring/bubble_classifier.dart';
+import '../../sheets/domain/sheet_pdf_generator.dart';
+import '../domain/scan_pipeline_models.dart';
+import 'scanner_controller.dart';
+
+/// Phase 1 Proof Screen: generate a sample OMR PDF and run real OpenCV
+/// ArUco detection, perspective warp, QR/Code128 decode, and bubble scoring
+/// with live visual inspection & debug overlay.
+class ScannerProofScreen extends ConsumerStatefulWidget {
+  const ScannerProofScreen({super.key});
+
+  @override
+  ConsumerState<ScannerProofScreen> createState() => _ScannerProofScreenState();
+}
+
+class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
+  int _questionCount = 50;
+  int _optionCount = 4;
+  final int _setCount = 4;
+  SheetCodeType _codeType = SheetCodeType.qr;
+  bool _busy = false;
+  OmrFrameResult? _result;
+  String? _error;
+
+  Future<void> _exportSamplePdf() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final fonts = await ref.read(pdfFontBundleProvider.future);
+      final layout = SheetLayout(
+        questionCount: _questionCount,
+        optionCount: _optionCount,
+        setCount: _setCount,
+        codeType: _codeType,
+      );
+      final pdfBytes = await SheetPdfGenerator.generatePdf(
+        layout: layout,
+        exam: SheetExamRenderData(
+          examCode: 'PR00F1',
+          examName: 'Phase 1 OMR Proof',
+          examType: 'Calibration',
+          subject: 'CV Verification',
+          examDate: DateTime.now(),
+          maxMarksHundredths: _questionCount * 100,
+          collegeName: 'Valance Engineering College',
+          collegeAddress: 'Print at 100% Scale',
+        ),
+        students: const [
+          SheetStudentRenderData(
+            studentCode: 'ST0001',
+            isSpare: false,
+            pin: '23CS0145',
+            name: 'Ravi Kumar',
+            year: '3',
+            branch: 'CSE',
+            classSection: 'A',
+          ),
+        ],
+        fonts: fonts,
+      );
+      await Printing.sharePdf(
+        bytes: pdfBytes,
+        filename: 'valance_phase1_proof_sheet.pdf',
+      );
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _testPhotoScan({required bool fromRasterSample}) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      Uint8List imageBytes;
+      final layout = SheetLayout(
+        questionCount: _questionCount,
+        optionCount: _optionCount,
+        setCount: _setCount,
+        codeType: _codeType,
+      );
+
+      if (fromRasterSample) {
+        final fonts = await ref.read(pdfFontBundleProvider.future);
+        final pdfBytes = await SheetPdfGenerator.generatePdf(
+          layout: layout,
+          exam: SheetExamRenderData(
+            examCode: 'PR00F1',
+            examName: 'Phase 1 OMR Proof',
+            examType: 'Calibration',
+            subject: 'CV Verification',
+            examDate: DateTime.now(),
+            maxMarksHundredths: _questionCount * 100,
+            collegeName: 'Valance Engineering College',
+            collegeAddress: 'Print at 100% Scale',
+          ),
+          students: const [
+            SheetStudentRenderData(
+              studentCode: 'ST0001',
+              isSpare: false,
+              pin: '23CS0145',
+              name: 'Ravi Kumar',
+              year: '3',
+              branch: 'CSE',
+              classSection: 'A',
+            ),
+          ],
+          fonts: fonts,
+          runInIsolate: true,
+        );
+        Uint8List? png;
+        await for (final r in Printing.raster(pdfBytes, pages: [0], dpi: 200)) {
+          png = await r.toPng();
+          break;
+        }
+        if (png == null) throw StateError('Failed to rasterize PDF');
+        imageBytes = png;
+      } else {
+        final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+        if (picked == null) {
+          setState(() => _busy = false);
+          return;
+        }
+        imageBytes = await picked.readAsBytes();
+      }
+
+      final processor = ref.read(scannerControllerProvider.notifier).processor;
+      final res = await processor.processEncodedImage(
+        imageBytes,
+        layout: layout,
+        encodeWarpedPng: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _result = res;
+        _busy = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _busy = false;
+      });
+    }
+  }
+
+  static const _questionPresets = <({String label, int questions})>[
+    (label: '50 Q', questions: 50),
+    (label: '60 Q', questions: 60),
+    (label: 'JEE Advanced (54)', questions: 54),
+    (label: 'JEE Main (75)', questions: 75),
+    (label: '90 Q', questions: 90),
+    (label: '100 Q', questions: 100),
+    (label: '120 Q', questions: 120),
+    (label: '150 Q', questions: 150),
+    (label: 'EAPCET (160)', questions: 160),
+    (label: 'NEET (180)', questions: 180),
+    (label: '200 Q', questions: 200),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Sheet & Scanner Proof')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Test Configuration',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _questionPresets.map((preset) {
+                      return ChoiceChip(
+                        label: Text(preset.label),
+                        selected: _questionCount == preset.questions,
+                        onSelected: (_) =>
+                            setState(() => _questionCount = preset.questions),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(child: Text('Questions: $_questionCount')),
+                      DropdownButton<int>(
+                        value: _questionCount,
+                        items: [10, 25, 50, 54, 60, 75, 90, 100, 120, 150, 160, 180, 200]
+                            .map((q) =>
+                                DropdownMenuItem(value: q, child: Text('$q')))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => _questionCount = v);
+                        },
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(child: Text('Options: $_optionCount')),
+                      DropdownButton<int>(
+                        value: _optionCount,
+                        items: [2, 3, 4, 5]
+                            .map((o) =>
+                                DropdownMenuItem(value: o, child: Text('$o')))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => _optionCount = v);
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SegmentedButton<SheetCodeType>(
+                    segments: const [
+                      ButtonSegment(value: SheetCodeType.qr, label: Text('QR Code')),
+                      ButtonSegment(
+                          value: SheetCodeType.code128, label: Text('Code 128')),
+                    ],
+                    selected: {_codeType},
+                    onSelectionChanged: (s) =>
+                        setState(() => _codeType = s.first),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: _busy ? null : _exportSamplePdf,
+                        icon: const Icon(Icons.picture_as_pdf),
+                        label: const Text('Export Sample PDF'),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: _busy
+                            ? null
+                            : () => _testPhotoScan(fromRasterSample: false),
+                        icon: const Icon(Icons.photo_library_outlined),
+                        label: const Text('Scan Printed Photo'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => _testPhotoScan(fromRasterSample: true),
+                        icon: const Icon(Icons.auto_awesome_outlined),
+                        label: const Text('Self-Test Blank Sheet'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: LinearProgressIndicator(),
+            ),
+          if (_error != null)
+            Card(
+              color: cs.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(_error!, style: TextStyle(color: cs.onErrorContainer)),
+              ),
+            ),
+          if (_result != null) ...[
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Result: ${_result!.instruction}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Status: ${_result!.status.name} | Markers: ${_result!.detectedMarkers.length}/4 | '
+                      'Area: ${(_result!.sheetAreaRatio * 100).toStringAsFixed(1)}% | '
+                      'BlurVar: ${_result!.blurVariance.toStringAsFixed(1)} | '
+                      'Glare: ${(_result!.glareRatio * 100).toStringAsFixed(1)}% | '
+                      'Time: ${_result!.processingMs} ms',
+                    ),
+                    if (_result!.codePayload != null)
+                      Text('Decoded Code: ${_result!.codePayload!.encode()}'),
+                    if (_result!.setClassification != null)
+                      Text(
+                        'Set Read: ${_result!.setClassification!.status.name} '
+                        '(${_result!.setClassification!.fillScores.map((s) => (s * 100).toStringAsFixed(0)).join("%, ")}%)',
+                      ),
+                    if (_result!.warpedPngBytes != null) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Warped 1654×2339 Output:',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        height: 360,
+                        decoration: BoxDecoration(
+                          border: Border.all(color: cs.outlineVariant),
+                        ),
+                        child: Image.memory(
+                          _result!.warpedPngBytes!,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ],
+                    if (_result!.questions.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Bubble Fill Scores:',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      ..._result!.questions.take(25).map((q) {
+                        final scoresStr = q.fillScores
+                            .asMap()
+                            .entries
+                            .map((e) =>
+                                '${SheetLayout.optionLabels[e.key]}:${(e.value * 100).toStringAsFixed(0)}%')
+                            .join('  ');
+                        final ansStr = q.detectedOptions.isEmpty
+                            ? 'Blank'
+                            : q.detectedOptions
+                                .map((o) => SheetLayout.optionLabels[o])
+                                .join('+');
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Text(
+                            'Q${q.questionNumber.toString().padLeft(2, "0")}: [$ansStr] (${q.status.name}) — $scoresStr',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: q.flag == AnswerFlag.none
+                                  ? null
+                                  : cs.error,
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
