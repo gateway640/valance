@@ -1,12 +1,15 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/smooth_ui.dart';
 import '../domain/student_import_parser.dart';
 import 'students_controller.dart';
 
@@ -69,6 +72,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
   String? _zipName;
   String? _error;
   bool _busy = false;
+  String _busyLabel = '';
 
   Future<void> _downloadTemplate({required bool xlsx}) async {
     await downloadSampleStudentFile(context, xlsx: xlsx);
@@ -78,6 +82,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
     setState(() {
       _error = null;
       _busy = true;
+      _busyLabel = 'Reading & validating student sheet...';
     });
     try {
       final picked = await FilePicker.pickFile(
@@ -113,12 +118,14 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
         _mapping = mapping;
         _preview = preview;
         _busy = false;
+        _busyLabel = '';
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e.toString();
         _busy = false;
+        _busyLabel = '';
       });
     }
   }
@@ -130,8 +137,12 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
         allowedExtensions: ['zip'],
       );
       if (picked == null) return;
+      setState(() {
+        _error = null;
+        _busy = true;
+        _busyLabel = 'Extracting student photos from ZIP...';
+      });
       final bytes = await picked.readAsBytes();
-      setState(() => _busy = true);
       final extracted = await ref
           .read(studentsControllerProvider.notifier)
           .extractPhotoZip(bytes);
@@ -140,12 +151,14 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
         _extractedPhotos = extracted;
         _zipName = picked.name;
         _busy = false;
+        _busyLabel = '';
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = 'Photo ZIP error: $e';
         _busy = false;
+        _busyLabel = '';
       });
     }
   }
@@ -166,7 +179,11 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
   Future<void> _confirmImport() async {
     final preview = _preview;
     if (preview == null || preview.validRows.isEmpty) return;
-    setState(() => _busy = true);
+    setState(() {
+      _error = null;
+      _busy = true;
+      _busyLabel = 'Uploading ${preview.validRows.length} students...';
+    });
     try {
       final summary = await ref
           .read(studentsControllerProvider.notifier)
@@ -181,6 +198,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
       setState(() {
         _error = 'Import failed: $e';
         _busy = false;
+        _busyLabel = '';
       });
     }
   }
@@ -195,94 +213,166 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
         appBar: AppBar(
           title: const Text('Import Students'),
           leading: IconButton(
-            icon: const Icon(Icons.close),
+            icon: const Icon(CupertinoIcons.xmark),
             onPressed: _busy ? null : () => Navigator.of(context).pop(),
           ),
           actions: [
             if (preview != null && preview.validRows.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(right: 12),
+                padding: const EdgeInsets.only(right: AppSpace.sm),
                 child: FilledButton.icon(
                   onPressed: _busy ? null : _confirmImport,
-                  icon: const Icon(Icons.check),
-                  label: Text('Import ${preview.validRows.length} Valid'),
+                  icon: _busy
+                      ? const CupertinoActivityIndicator(
+                          radius: 9,
+                          color: Colors.white,
+                        )
+                      : const Icon(CupertinoIcons.check_mark, size: 18),
+                  label: Text(
+                    _busy
+                        ? 'Uploading...'
+                        : 'Import ${preview.validRows.length}',
+                  ),
                 ),
               ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '1. File & Template',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Accepts .csv or .xlsx. Keep PIN and parent mobile formatted as text (no scientific notation).',
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        FilledButton.icon(
-                          onPressed: _busy ? null : _pickTabularFile,
-                          icon: const Icon(Icons.upload_file),
-                          label: Text(_fileName ?? 'Choose CSV / Excel'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: _busy ? null : _pickPhotoZip,
-                          icon: const Icon(Icons.folder_zip_outlined),
-                          label: Text(
-                            _zipName == null
-                                ? 'Optional Photos ZIP'
-                                : '$_zipName (${_extractedPhotos.length})',
+        body: ResponsiveBody(
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpace.md),
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: _busy
+                    ? Container(
+                        key: const ValueKey('busy-banner'),
+                        margin: const EdgeInsets.only(bottom: AppSpace.sm),
+                        padding: const EdgeInsets.all(AppSpace.md),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(AppRadius.lg),
+                          border: Border.all(
+                            color: AppTheme.primary.withValues(alpha: 0.2),
                           ),
                         ),
-                        TextButton.icon(
-                          onPressed: () => _downloadTemplate(xlsx: false),
-                          icon: const Icon(Icons.download),
-                          label: const Text('CSV Template'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const CupertinoActivityIndicator(radius: 10),
+                                const SizedBox(width: AppSpace.sm),
+                                Expanded(
+                                  child: Text(
+                                    _busyLabel.isEmpty
+                                        ? 'Processing students...'
+                                        : _busyLabel,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontSize: 14.5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpace.sm),
+                            ClipRRect(
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.pill),
+                              child: const LinearProgressIndicator(
+                                minHeight: 6,
+                                color: AppTheme.primary,
+                              ),
+                            ),
+                          ],
                         ),
-                        TextButton.icon(
-                          onPressed: () => _downloadTemplate(xlsx: true),
-                          icon: const Icon(Icons.table_view_outlined),
-                          label: const Text('Excel Template'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                      )
+                    : const SizedBox.shrink(),
               ),
-            ),
-            if (_busy)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: LinearProgressIndicator(),
-              ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Card(
-                  color: cs.errorContainer,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(color: cs.onErrorContainer),
-                    ),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpace.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '1. File & Template',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: AppSpace.xxs),
+                      Text(
+                        'Accepts .csv or .xlsx. Keep PIN and parent mobile formatted as text.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: AppSpace.sm),
+                      Wrap(
+                        spacing: AppSpace.xs,
+                        runSpacing: AppSpace.xs,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: _busy ? null : _pickTabularFile,
+                            icon: const Icon(CupertinoIcons.cloud_upload, size: 18),
+                            label: Text(_fileName ?? 'Choose CSV / Excel'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _busy ? null : _pickPhotoZip,
+                            icon: const Icon(CupertinoIcons.folder, size: 18),
+                            label: Text(
+                              _zipName == null
+                                  ? 'Optional Photos ZIP'
+                                  : '$_zipName (${_extractedPhotos.length})',
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: _busy ? null : () => _downloadTemplate(xlsx: false),
+                            icon: const Icon(CupertinoIcons.arrow_down_doc, size: 17),
+                            label: const Text('CSV Template'),
+                          ),
+                          TextButton.icon(
+                            onPressed: _busy ? null : () => _downloadTemplate(xlsx: true),
+                            icon: const Icon(CupertinoIcons.table, size: 17),
+                            label: const Text('Excel Template'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpace.sm),
+                  child: Card(
+                    color: cs.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpace.sm),
+                      child: Row(
+                        children: [
+                          Icon(
+                            CupertinoIcons.exclamationmark_circle_fill,
+                            color: cs.onErrorContainer,
+                            size: 20,
+                          ),
+                          const SizedBox(width: AppSpace.xs),
+                          Expanded(
+                            child: Text(
+                              _error!,
+                              style: TextStyle(color: cs.onErrorContainer),
+                            ),
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              CupertinoIcons.xmark,
+                              size: 16,
+                              color: cs.onErrorContainer,
+                            ),
+                            onPressed: () => setState(() => _error = null),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
             if (_parsedFile != null) ...[
               const SizedBox(height: 12),
               Card(
@@ -443,6 +533,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
               ),
             ],
           ],
+        ),
         ),
       ),
     );

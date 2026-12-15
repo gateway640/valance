@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,10 +7,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/database/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/media_store.dart';
 import '../../../core/utils/phone_normalizer.dart';
 import '../../../core/widgets/common_states.dart';
 import '../../../core/widgets/local_image.dart';
+import '../../../core/widgets/smooth_ui.dart';
 import '../data/student_repository.dart';
 import 'student_import_dialog.dart';
 import 'students_controller.dart';
@@ -27,6 +30,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
   String? _filterYear;
   String? _filterBranch;
   String? _filterSection;
+  bool _loadingSample = false;
 
   @override
   void dispose() {
@@ -51,6 +55,8 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
   }
 
   Future<void> _loadSampleStudents() async {
+    if (_loadingSample) return;
+    setState(() => _loadingSample = true);
     try {
       final summary = await ref
           .read(studentsControllerProvider.notifier)
@@ -68,6 +74,8 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not load sample students: $e')),
       );
+    } finally {
+      if (mounted) setState(() => _loadingSample = false);
     }
   }
 
@@ -88,7 +96,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
         actions: [
           PopupMenuButton<String>(
             tooltip: 'Sample student tools',
-            icon: const Icon(Icons.download_outlined),
+            icon: const Icon(CupertinoIcons.arrow_down_doc),
             onSelected: (value) async {
               if (value == 'csv') {
                 await downloadSampleStudentFile(context, xlsx: false);
@@ -102,7 +110,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
               PopupMenuItem(
                 value: 'csv',
                 child: ListTile(
-                  leading: Icon(Icons.download),
+                  leading: Icon(CupertinoIcons.arrow_down_doc),
                   title: Text('Download Sample CSV'),
                   dense: true,
                   contentPadding: EdgeInsets.zero,
@@ -111,7 +119,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
               PopupMenuItem(
                 value: 'xlsx',
                 child: ListTile(
-                  leading: Icon(Icons.table_view_outlined),
+                  leading: Icon(CupertinoIcons.table),
                   title: Text('Download Sample Excel'),
                   dense: true,
                   contentPadding: EdgeInsets.zero,
@@ -121,7 +129,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
               PopupMenuItem(
                 value: 'seed',
                 child: ListTile(
-                  leading: Icon(Icons.group_add_outlined),
+                  leading: Icon(CupertinoIcons.person_badge_plus),
                   title: Text('Load 12 Sample Students'),
                   dense: true,
                   contentPadding: EdgeInsets.zero,
@@ -129,21 +137,61 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
               ),
             ],
           ),
-          FilledButton.tonalIcon(
-            onPressed: _openImportDialog,
-            icon: const Icon(Icons.upload_file),
-            label: const Text('Import'),
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpace.sm),
+            child: FilledButton.tonalIcon(
+              onPressed: _openImportDialog,
+              icon: const Icon(CupertinoIcons.cloud_upload, size: 18),
+              label: const Text('Import'),
+            ),
           ),
-          const SizedBox(width: 8),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openEditStudent(),
-        icon: const Icon(Icons.person_add),
+        icon: const Icon(CupertinoIcons.person_add),
         label: const Text('Add Student'),
       ),
-      body: AsyncBody<List<Student>>(
+      body: ResponsiveBody(
+        child: Column(
+          children: [
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: _loadingSample
+                  ? Container(
+                      key: const ValueKey('sample-loading'),
+                      margin: const EdgeInsets.fromLTRB(
+                        AppSpace.md,
+                        AppSpace.xs,
+                        AppSpace.md,
+                        AppSpace.xs,
+                      ),
+                      padding: const EdgeInsets.all(AppSpace.sm),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                      ),
+                      child: Row(
+                        children: [
+                          const CupertinoActivityIndicator(radius: 9),
+                          const SizedBox(width: AppSpace.sm),
+                          Text(
+                            'Loading sample students...',
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                  color: AppTheme.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+            Expanded(
+              child: AsyncBody<List<Student>>(
         value: studentsAsync,
+        loadingLabel: 'Loading students...',
+        onRetry: () => ref.invalidate(studentsStreamProvider),
         builder: (allStudents) {
           if (allStudents.isEmpty) {
             return SingleChildScrollView(
@@ -366,6 +414,10 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
             ],
           );
         },
+      ),
+            ),
+          ],
+        ),
       ),
     );
   }

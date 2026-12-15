@@ -1,8 +1,9 @@
-import 'package:device_preview/device_preview.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants/app_constants.dart';
+import '../core/theme/app_theme.dart';
 import '../features/settings/presentation/settings_controller.dart';
 import 'providers.dart';
 import 'router.dart';
@@ -22,32 +23,20 @@ class _ValanceOmrAppState extends ConsumerState<ValanceOmrApp> {
     final router = ref.watch(appRouterProvider);
     final lockConfigAsync = ref.watch(appLockConfigProvider);
 
-    final theme = ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF1A56DB),
-        brightness: Brightness.light,
-      ),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-      ),
-    );
-
     return MaterialApp.router(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
-      locale: DevicePreview.locale(context),
-      theme: theme,
+      theme: AppTheme.light(),
       routerConfig: router,
       builder: (context, child) {
         final cfg = lockConfigAsync.value;
-        final content = (cfg != null && cfg.enabled && !_unlocked)
-            ? _AppLockGate(
-                biometricEnabled: cfg.biometricEnabled,
-                onUnlocked: () => setState(() => _unlocked = true),
-              )
-            : (child ?? const SizedBox.shrink());
-        return DevicePreview.appBuilder(context, content);
+        if (cfg != null && cfg.enabled && !_unlocked) {
+          return _AppLockGate(
+            biometricEnabled: cfg.biometricEnabled,
+            onUnlocked: () => setState(() => _unlocked = true),
+          );
+        }
+        return child ?? const SizedBox.shrink();
       },
     );
   }
@@ -85,71 +74,100 @@ class _AppLockGateState extends ConsumerState<_AppLockGate> {
   }
 
   Future<void> _tryBiometric() async {
-    final ok = await ref
-        .read(appLockServiceProvider)
-        .authenticateWithBiometrics();
-    if (ok && mounted) {
-      widget.onUnlocked();
+    try {
+      final ok = await ref
+          .read(appLockServiceProvider)
+          .authenticateWithBiometrics();
+      if (ok && mounted) {
+        widget.onUnlocked();
+      }
+    } catch (_) {
+      // Fall back to PIN entry cleanly if biometric prompt is unavailable.
     }
   }
 
   Future<void> _verifyPin() async {
-    final ok =
-        await ref.read(appLockServiceProvider).verifyPin(_pinCtrl.text);
-    if (!mounted) return;
-    if (ok) {
-      widget.onUnlocked();
-    } else {
-      setState(() => _error = 'Incorrect PIN');
+    try {
+      final ok =
+          await ref.read(appLockServiceProvider).verifyPin(_pinCtrl.text);
+      if (!mounted) return;
+      if (ok) {
+        widget.onUnlocked();
+      } else {
+        setState(() => _error = 'Incorrect PIN. Please try again.');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not verify PIN: $e');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.lock_outline, size: 56),
-                const SizedBox(height: 12),
-                Text(
-                  'Unlock Valance OMR',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _pinCtrl,
-                  obscureText: true,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: 'Enter PIN',
-                    errorText: _error,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpace.xl),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 72,
+                    height: 72,
+                    decoration: BoxDecoration(
+                      color: AppTheme.primary.withValues(alpha: 0.1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      CupertinoIcons.lock_fill,
+                      size: 32,
+                      color: AppTheme.primary,
+                    ),
                   ),
-                  onSubmitted: (_) => _verifyPin(),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: FilledButton(
-                    onPressed: _verifyPin,
-                    child: const Text('Unlock'),
+                  const SizedBox(height: AppSpace.md),
+                  Text(
+                    'Unlock ${AppConstants.appName}',
+                    style: Theme.of(context).textTheme.headlineSmall,
                   ),
-                ),
-                if (widget.biometricEnabled) ...[
-                  const SizedBox(height: 10),
-                  TextButton.icon(
-                    onPressed: _tryBiometric,
-                    icon: const Icon(Icons.fingerprint),
-                    label: const Text('Use Biometrics'),
+                  const SizedBox(height: AppSpace.xxs),
+                  Text(
+                    AppConstants.collegeName,
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
+                  const SizedBox(height: AppSpace.xl),
+                  TextField(
+                    controller: _pinCtrl,
+                    obscureText: true,
+                    keyboardType: TextInputType.number,
+                    textAlign: TextAlign.center,
+                    decoration: InputDecoration(
+                      labelText: 'Enter PIN',
+                      errorText: _error,
+                      prefixIcon: const Icon(CupertinoIcons.lock),
+                    ),
+                    onSubmitted: (_) => _verifyPin(),
+                  ),
+                  const SizedBox(height: AppSpace.md),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _verifyPin,
+                      child: const Text('Unlock'),
+                    ),
+                  ),
+                  if (widget.biometricEnabled) ...[
+                    const SizedBox(height: AppSpace.sm),
+                    TextButton.icon(
+                      onPressed: _tryBiometric,
+                      icon: const Icon(Icons.fingerprint),
+                      label: const Text('Use Biometrics'),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

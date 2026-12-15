@@ -203,12 +203,12 @@ class SheetsController extends Notifier<SheetsGenerationProgress> {
       maxMarks += sec?.marksCorrect ?? 100;
     }
 
-    var logoBytes = await MediaStore.readBytes(college?.logoPath);
-    if (logoBytes == null || logoBytes.isEmpty) {
-      try {
-        final data = await rootBundle.load('assets/images/nri_logo.png');
-        logoBytes = data.buffer.asUint8List();
-      } catch (_) {}
+    Uint8List? logoBytes;
+    try {
+      final data = await rootBundle.load(AppConstants.collegeLogoAsset);
+      logoBytes = data.buffer.asUint8List();
+    } catch (_) {
+      logoBytes = await MediaStore.readBytes(college?.logoPath);
     }
 
     final assigned = await examRepo.getExamStudents(exam.id, isSpare: false);
@@ -260,8 +260,8 @@ class SheetsController extends Notifier<SheetsGenerationProgress> {
       subject: exam.subject,
       examDate: exam.examDate,
       maxMarksHundredths: maxMarks,
-      collegeName: college?.name ?? 'College OMR Examination',
-      collegeAddress: college?.address ?? '',
+      collegeName: AppConstants.collegeName,
+      collegeAddress: AppConstants.collegeLocation,
       collegeLogoBytes: logoBytes,
     );
 

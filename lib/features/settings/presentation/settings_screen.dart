@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/smooth_ui.dart';
 import 'settings_controller.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -215,13 +217,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
     if (confirm == true) {
-      await deleteAllAppData(ref);
-      ref.invalidate(appLockConfigProvider);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('All data deleted.')),
-        );
-        context.go('/onboarding');
+      try {
+        await deleteAllAppData(ref);
+        ref.invalidate(appLockConfigProvider);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('All data deleted.')),
+          );
+          context.go('/');
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not delete data: $e')),
+          );
+        }
       }
     }
   }
@@ -241,22 +251,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (settingsState.isLoading) const LinearProgressIndicator(),
+      body: ResponsiveBody(
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpace.md),
+          children: [
+            if (settingsState.isLoading)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpace.sm),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  child: const LinearProgressIndicator(minHeight: 5),
+                ),
+              ),
 
-          // College Info
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.school_outlined),
-              title: const Text('College Details & Logo'),
-              subtitle: const Text('Update name, address, or printed logo'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/onboarding?edit=true'),
-            ),
-          ),
-          const SizedBox(height: 12),
+            // Fixed College Info (Non-editable)
+            const CollegeBrandHeader(compact: true),
+            const SizedBox(height: AppSpace.sm),
 
           // WhatsApp Template
           Card(
@@ -449,6 +459,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
         ],
+        ),
       ),
     );
   }

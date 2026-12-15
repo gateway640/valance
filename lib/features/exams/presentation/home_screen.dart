@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,9 +6,9 @@ import 'package:intl/intl.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/common_states.dart';
-import '../../../core/widgets/local_image.dart';
-import '../../college/presentation/college_controller.dart';
+import '../../../core/widgets/smooth_ui.dart';
 import '../../students/presentation/students_controller.dart';
 import 'exams_controller.dart';
 
@@ -16,232 +17,151 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final collegeAsync = ref.watch(collegeStreamProvider);
     final examsAsync = ref.watch(examsListStreamProvider);
     final studentsAsync = ref.watch(studentsStreamProvider);
-    final cs = Theme.of(context).colorScheme;
+    final studentCount = studentsAsync.value?.length ?? 0;
+    final examCount = examsAsync.value?.length ?? 0;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Valance OMR'),
+        title: const Text(AppConstants.appName),
         actions: [
-          IconButton(
-            tooltip: 'Scanner & Sheet Proof',
-            icon: const Icon(Icons.qr_code_scanner),
-            onPressed: () => context.push('/cv-proof'),
-          ),
-          IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () => context.push('/settings'),
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpace.sm),
+            child: IconButton(
+              tooltip: 'Scanner & Sheet Proof',
+              icon: const Icon(CupertinoIcons.wand_stars),
+              onPressed: () => context.push('/cv-proof'),
+            ),
           ),
         ],
       ),
-      body: SafeArea(
+      body: ResponsiveBody(
         child: RefreshIndicator(
+          color: AppTheme.primary,
           onRefresh: () async {
             ref.invalidate(examsListStreamProvider);
+            ref.invalidate(studentsStreamProvider);
           },
           child: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.md,
+              AppSpace.xs,
+              AppSpace.md,
+              AppSpace.xxl,
+            ),
             children: [
-              // College Banner
-              collegeAsync.when(
-                data: (college) {
-                  if (college == null) {
-                    return Card(
-                      color: cs.primaryContainer,
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.all(16),
-                        leading: const CircleAvatar(child: Icon(Icons.school)),
-                        title: const Text(
-                          'Set up your college details',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: const Text(
-                          'Add college name and logo to print on OMR sheets.',
-                        ),
-                        trailing: FilledButton(
-                          onPressed: () => context.push('/onboarding'),
-                          child: const Text('Setup'),
+              // Fixed non-editable college logo + Boyapalem, Visakhapatnam, Andhra Pradesh
+              const CollegeBrandHeader(),
+              const SizedBox(height: AppSpace.md),
+
+              // Primary Actions: Create OMR & Quick Scan
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: _PrimaryActionCard(
+                          icon: CupertinoIcons.doc_text_fill,
+                          title: 'Create OMR',
+                          subtitle: 'New exam & sheets',
+                          accentColor: AppTheme.primary,
+                          onTap: () => context.push('/exams/create'),
                         ),
                       ),
-                    );
-                  }
-                  return Card(
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
+                      const SizedBox(width: AppSpace.sm),
+                      Expanded(
+                        child: _PrimaryActionCard(
+                          icon: CupertinoIcons.qrcode_viewfinder,
+                          title: 'Quick Scan',
+                          subtitle: 'Scan exam sheets',
+                          accentColor: AppTheme.emerald,
+                          onTap: () => _openQuickScanPicker(
+                            context,
+                            examsAsync.value ?? const [],
+                          ),
+                        ),
                       ),
-                      leading: StoredMediaAvatar(
-                        path: college.logoPath,
-                        radius: 26,
-                        backgroundColor: cs.primaryContainer,
-                        fallback:
-                            Icon(Icons.school, color: cs.onPrimaryContainer),
-                      ),
-                      title: Text(
-                        college.name,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      subtitle: Text(
-                        college.address.isEmpty
-                            ? 'Tap to edit college info'
-                            : college.address,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: () => context.push('/onboarding?edit=true'),
-                      ),
-                    ),
+                    ],
                   );
                 },
-                loading: () => const LinearProgressIndicator(),
-                error: (e, _) => ErrorStateView(message: e.toString()),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpace.sm),
 
-              // Primary Actions: Create OMR & Create Scan
+              // Quick Overview Pills
               Row(
                 children: [
                   Expanded(
-                    child: _PrimaryActionCard(
-                      icon: Icons.note_add_outlined,
-                      title: 'Create OMR',
-                      subtitle: 'New exam & sheets',
-                      color: cs.primaryContainer,
-                      onColor: cs.onPrimaryContainer,
+                    child: _StatPillCard(
+                      icon: CupertinoIcons.person_2_fill,
+                      label: 'Students',
+                      value: '$studentCount',
+                      onTap: () => context.go('/students'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.sm),
+                  Expanded(
+                    child: _StatPillCard(
+                      icon: CupertinoIcons.doc_on_doc_fill,
+                      label: 'Exams',
+                      value: '$examCount',
                       onTap: () => context.push('/exams/create'),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _PrimaryActionCard(
-                      icon: Icons.document_scanner_outlined,
-                      title: 'Create Scan',
-                      subtitle: 'Scan exam sheets',
-                      color: cs.secondaryContainer,
-                      onColor: cs.onSecondaryContainer,
-                      onTap: () => _openQuickScanPicker(
-                        context,
-                        examsAsync.value ?? const [],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // Secondary Quick Links: Students & Settings
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48),
-                      ),
-                      onPressed: () => context.push('/students'),
-                      icon: const Icon(Icons.people_outline),
-                      label: Text(
-                        'Students (${studentsAsync.value?.length ?? 0})',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48),
-                      ),
-                      onPressed: () => context.push('/settings'),
-                      icon: const Icon(Icons.tune),
-                      label: const Text('Settings'),
-                    ),
-                  ),
                 ],
               ),
 
-              const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Recent Exams',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
+              const SizedBox(height: AppSpace.xl),
+              SectionHeader(
+                title: 'Recent Exams',
+                trailing: examCount > 0
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpace.sm,
+                          vertical: AppSpace.xxs,
                         ),
-                  ),
-                  if ((examsAsync.value?.length ?? 0) > 0)
-                    Text(
-                      '${examsAsync.value!.length} total',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                ],
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceMuted,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                        child: Text(
+                          '$examCount total',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      )
+                    : null,
               ),
-              const SizedBox(height: 8),
 
               AsyncBody<List<Exam>>(
                 value: examsAsync,
+                loadingLabel: 'Loading exams...',
+                onRetry: () => ref.invalidate(examsListStreamProvider),
                 builder: (exams) {
                   if (exams.isEmpty) {
                     return Padding(
-                      padding: const EdgeInsets.only(top: 24),
-                      child: EmptyStateView(
-                        icon: Icons.assignment_outlined,
-                        title: 'No exams yet',
-                        subtitle:
-                            'Import your students and create your first OMR exam.',
-                        actionLabel: 'Create Exam',
-                        onAction: () => context.push('/exams/create'),
+                      padding: const EdgeInsets.only(top: AppSpace.md),
+                      child: Card(
+                        child: EmptyStateView(
+                          icon: CupertinoIcons.doc_text,
+                          title: 'No exams yet',
+                          subtitle:
+                              'Import your students and create your first OMR exam in seconds.',
+                          actionLabel: 'Create Exam',
+                          onAction: () => context.push('/exams/create'),
+                        ),
                       ),
                     );
                   }
                   return Column(
-                    children: exams.map((exam) {
-                      final status = ExamStatus.fromDb(exam.status);
-                      final dateStr =
-                          DateFormat('dd MMM yyyy').format(exam.examDate);
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 8,
-                          ),
-                          onTap: () => context.push('/exams/${exam.id}'),
-                          leading: CircleAvatar(
-                            backgroundColor: cs.surfaceContainerHighest,
-                            child: Text(
-                              '${exam.questionCount}Q',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                          title: Text(
-                            exam.name,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Text(
-                            '${exam.subject} • ${exam.type} • $dateStr\nCode: ${exam.code}',
-                          ),
-                          isThreeLine: true,
-                          trailing: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              ExamStatusBadge(status: status),
-                              const SizedBox(height: 6),
-                              const Icon(Icons.chevron_right, size: 18),
-                            ],
-                          ),
-                        ),
-                      );
-                    }).toList(),
+                    children: [
+                      for (var i = 0; i < exams.length; i++) ...[
+                        _ExamListCard(exam: exams[i]),
+                        if (i < exams.length - 1)
+                          const SizedBox(height: AppSpace.xs),
+                      ],
+                    ],
                   );
                 },
               ),
@@ -273,35 +193,61 @@ class HomeScreen extends ConsumerWidget {
     final chosen = await showModalBottomSheet<Exam>(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              title: Text(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.md,
+            0,
+            AppSpace.md,
+            AppSpace.md,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
                 'Select Exam to Scan',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: Theme.of(ctx).textTheme.titleLarge,
               ),
-            ),
-            const Divider(height: 1),
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: exams.length,
-                itemBuilder: (_, i) {
-                  final ex = exams[i];
-                  return ListTile(
-                    leading: const Icon(Icons.qr_code_scanner),
-                    title: Text(ex.name),
-                    subtitle: Text('${ex.subject} • ${ex.questionCount}Q'),
-                    trailing: ExamStatusBadge(
-                      status: ExamStatus.fromDb(ex.status),
-                    ),
-                    onTap: () => Navigator.of(ctx).pop(ex),
-                  );
-                },
+              const SizedBox(height: AppSpace.sm),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: exams.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: AppSpace.xs),
+                  itemBuilder: (_, i) {
+                    final ex = exams[i];
+                    return Card(
+                      child: ListTile(
+                        leading: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: AppTheme.primary.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(AppRadius.md),
+                          ),
+                          child: const Icon(
+                            CupertinoIcons.qrcode_viewfinder,
+                            color: AppTheme.primary,
+                            size: 20,
+                          ),
+                        ),
+                        title: Text(
+                          ex.name,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text('${ex.subject} • ${ex.questionCount}Q'),
+                        trailing: ExamStatusBadge(
+                          status: ExamStatus.fromDb(ex.status),
+                        ),
+                        onTap: () => Navigator.of(ctx).pop(ex),
+                      ),
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -317,48 +263,197 @@ class _PrimaryActionCard extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.color,
-    required this.onColor,
+    required this.accentColor,
     required this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
-  final Color color;
-  final Color onColor;
+  final Color accentColor;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
+    return PressableScale(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(AppSpace.md),
+        decoration: BoxDecoration(
+          color: AppTheme.surface,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: AppTheme.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: accentColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: Icon(icon, size: 22, color: accentColor),
+            ),
+            const SizedBox(height: AppSpace.sm),
+            Text(
+              title,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: AppSpace.xxs),
+            Text(
+              subtitle,
+              style: Theme.of(context).textTheme.bodySmall,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatPillCard extends StatelessWidget {
+  const _StatPillCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return PressableScale(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.md,
+          vertical: AppSpace.sm,
+        ),
+        decoration: BoxDecoration(
+          color: AppTheme.surface,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: AppTheme.border),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: AppTheme.primary),
+            const SizedBox(width: AppSpace.xs),
+            Expanded(
+              child: Text(
+                label,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.xs,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceMuted,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+              ),
+              child: Text(
+                value,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExamListCard extends StatelessWidget {
+  const _ExamListCard({required this.exam});
+
+  final Exam exam;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = ExamStatus.fromDb(exam.status);
+    final dateStr = DateFormat('dd MMM yyyy').format(exam.examDate);
+
+    return PressableScale(
+      onTap: () => context.push('/exams/${exam.id}'),
+      child: Card(
         child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.all(AppSpace.md),
+          child: Row(
             children: [
-              Icon(icon, size: 32, color: onColor),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                style: TextStyle(
-                  color: onColor,
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceMuted,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  '${exam.questionCount}Q',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: AppTheme.textPrimary,
+                  ),
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  color: onColor.withValues(alpha: 0.8),
-                  fontSize: 12.5,
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      exam.name,
+                      style: Theme.of(context).textTheme.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: AppSpace.xxs),
+                    Text(
+                      '${exam.subject} • ${exam.type} • $dateStr',
+                      style: Theme.of(context).textTheme.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Code: ${exam.code}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            fontSize: 11.5,
+                          ),
+                    ),
+                  ],
                 ),
+              ),
+              const SizedBox(width: AppSpace.xs),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  ExamStatusBadge(status: status),
+                  const SizedBox(height: AppSpace.xs),
+                  const Icon(
+                    CupertinoIcons.chevron_forward,
+                    size: 16,
+                    color: AppTheme.textSecondary,
+                  ),
+                ],
               ),
             ],
           ),

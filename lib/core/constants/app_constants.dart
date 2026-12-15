@@ -3,6 +3,9 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'Valance OMR';
+  static const String collegeName = 'NRI Junior Colleges';
+  static const String collegeLocation = 'Boyapalem, Visakhapatnam, Andhra Pradesh';
+  static const String collegeLogoAsset = 'assets/images/nri_logo.png';
   static const int currentLayoutVersion = 1;
   static const String codePrefix = 'O1';
 
