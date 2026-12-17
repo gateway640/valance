@@ -68,14 +68,10 @@ class MainShell extends StatelessWidget {
                   selectedIcon: Icon(CupertinoIcons.qrcode_viewfinder),
                   label: Text('Scan'),
                 ),
-                NavigationRailDestination(
-                  icon: Icon(CupertinoIcons.settings),
-                  selectedIcon: Icon(CupertinoIcons.settings_solid),
-                  label: Text('Settings'),
-                ),
               ],
             ),
-            const VerticalDivider(width: 1, thickness: 1, color: AppTheme.border),
+            const VerticalDivider(
+                width: 1, thickness: 1, color: AppTheme.border),
             Expanded(child: navigationShell),
           ],
         ),
@@ -105,16 +101,17 @@ class MainShell extends StatelessWidget {
               labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
               destinations: const [
                 NavigationDestination(
-                  icon: Icon(CupertinoIcons.house, color: AppTheme.textSecondary),
+                  icon: Icon(CupertinoIcons.house,
+                      color: AppTheme.textSecondary),
                   selectedIcon:
                       Icon(CupertinoIcons.house_fill, color: AppTheme.primary),
                   label: 'Home',
                 ),
                 NavigationDestination(
-                  icon:
-                      Icon(CupertinoIcons.person_2, color: AppTheme.textSecondary),
-                  selectedIcon:
-                      Icon(CupertinoIcons.person_2_fill, color: AppTheme.primary),
+                  icon: Icon(CupertinoIcons.person_2,
+                      color: AppTheme.textSecondary),
+                  selectedIcon: Icon(CupertinoIcons.person_2_fill,
+                      color: AppTheme.primary),
                   label: 'Students',
                 ),
                 NavigationDestination(
@@ -127,15 +124,6 @@ class MainShell extends StatelessWidget {
                     color: AppTheme.primary,
                   ),
                   label: 'Scan',
-                ),
-                NavigationDestination(
-                  icon:
-                      Icon(CupertinoIcons.settings, color: AppTheme.textSecondary),
-                  selectedIcon: Icon(
-                    CupertinoIcons.settings_solid,
-                    color: AppTheme.primary,
-                  ),
-                  label: 'Settings',
                 ),
               ],
             ),

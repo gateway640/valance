@@ -53,9 +53,6 @@ hooks:
         - imgcodecs
         - objdetect
         - calib3d
-        - features2d
-        - flann
-        - aruco
 
 flutter:
   uses-material-design: true

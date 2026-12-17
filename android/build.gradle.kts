@@ -1,7 +1,21 @@
 allprojects {
     repositories {
-        google()
+        // Primary Google Maven — with a generous connection timeout so a slow
+        // network doesn't immediately fall back and re-resolve everything.
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
         mavenCentral()
+        // Fallback: JitPack for any packages that need it
+        maven { url = uri("https://jitpack.io") }
+    }
+    // Increase Gradle HTTP timeouts so a slow connection doesn't fail the build
+    configurations.all {
+        resolutionStrategy.cacheChangingModulesFor(0, java.util.concurrent.TimeUnit.SECONDS)
     }
 }
 

@@ -8,7 +8,8 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/common_states.dart';
-import '../../../core/widgets/smooth_ui.dart';
+import '../../../core/widgets/smooth_ui.dart'
+    show PressableScale, ResponsiveBody, SectionHeader;
 import '../../students/presentation/students_controller.dart';
 import 'exams_controller.dart';
 
@@ -26,6 +27,11 @@ class HomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text(AppConstants.appName),
         actions: [
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(CupertinoIcons.settings),
+            onPressed: () => context.push('/settings'),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: AppSpace.sm),
             child: IconButton(
@@ -51,9 +57,9 @@ class HomeScreen extends ConsumerWidget {
               AppSpace.xxl,
             ),
             children: [
-              // Fixed non-editable college logo + Boyapalem, Visakhapatnam, Andhra Pradesh
-              const CollegeBrandHeader(),
-              const SizedBox(height: AppSpace.md),
+              // College brand info is kept in AppConstants and used on
+              // printed OMR sheets — it is intentionally not shown here.
+              const SizedBox(height: AppSpace.xs),
 
               // Primary Actions: Create OMR & Quick Scan
               LayoutBuilder(

@@ -17,9 +17,20 @@ import '../features/sheets/presentation/sheet_preview_screen.dart';
 import '../features/students/presentation/students_screen.dart';
 import 'main_shell.dart';
 
-final _rootNavigatorKey = GlobalKey<NavigatorState>();
+// All navigator keys are file-level constants so they are created exactly once
+// for the lifetime of the app.  Putting them inside a Provider body would
+// create a new GlobalKey on every rebuild, triggering the
+// "!keyReservation.contains(key)" navigator assertion.
+final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
+final _homeShellKey = GlobalKey<NavigatorState>(debugLabel: 'shell-home');
+final _studentsShellKey =
+    GlobalKey<NavigatorState>(debugLabel: 'shell-students');
+final _scanShellKey = GlobalKey<NavigatorState>(debugLabel: 'shell-scan');
 
+// keepAlive: true ensures Riverpod never disposes and recreates the GoRouter
+// (which would also trigger the duplicate-key assertion).
 final appRouterProvider = Provider<GoRouter>((ref) {
+  ref.keepAlive();
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/',
@@ -30,6 +41,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
         branches: [
           StatefulShellBranch(
+            navigatorKey: _homeShellKey,
             routes: [
               GoRoute(
                 path: '/',
@@ -38,6 +50,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
+            navigatorKey: _studentsShellKey,
             routes: [
               GoRoute(
                 path: '/students',
@@ -46,6 +59,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
+            navigatorKey: _scanShellKey,
             routes: [
               GoRoute(
                 path: '/scan-tab',
@@ -53,15 +67,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/settings',
-                builder: (context, state) => const SettingsScreen(),
-              ),
-            ],
-          ),
         ],
+      ),
+      // Settings is reachable via the gear icon in HomeScreen's AppBar,
+      // not from the bottom nav bar.
+      GoRoute(
+        path: '/settings',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const SettingsScreen(),
       ),
       GoRoute(
         path: '/onboarding',

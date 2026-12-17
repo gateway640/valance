@@ -394,7 +394,7 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
             title: Text('Students (${_selectedStudentIds.length} selected)'),
             isActive: _step >= 2,
             state: _step > 2 ? StepState.complete : StepState.indexed,
-            content: _buildStudentsStep(allStudents),
+            content: _buildStudentsStep(studentsAsync),
           ),
           Step(
             title: const Text('Preview'),
@@ -751,15 +751,43 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
     );
   }
 
-  Widget _buildStudentsStep(List<Student> allStudents) {
+  Widget _buildStudentsStep(AsyncValue<List<Student>> studentsAsync) {
+    // Loading state
+    if (studentsAsync.isLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    // Error state
+    if (studentsAsync.hasError) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, color: Colors.red, size: 36),
+            const SizedBox(height: 8),
+            Text(
+              'Could not load students: ${studentsAsync.error}',
+              style: const TextStyle(color: Colors.red),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final allStudents = studentsAsync.value ?? const <Student>[];
+
     if (allStudents.isEmpty) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('No students in database yet.'),
+          const Text('No students in the database yet.'),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: () => context.push('/students'),
+            onPressed: () => context.go('/students'),
             icon: const Icon(Icons.people_outline),
             label: const Text('Go to Students & Import'),
           ),
@@ -802,6 +830,7 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
         TextField(
           controller: _roomCtrl,
@@ -855,53 +884,54 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
         Row(
           children: [
             TextButton(
-              onPressed: () {
-                setState(() {
-                  _selectedStudentIds.addAll(filtered.map((s) => s.id));
-                });
-              },
+              onPressed: () => setState(() {
+                _selectedStudentIds.addAll(filtered.map((s) => s.id));
+              }),
               child: Text('Select Filtered (${filtered.length})'),
             ),
             TextButton(
-              onPressed: () {
-                setState(() {
-                  _selectedStudentIds.removeAll(filtered.map((s) => s.id));
-                });
-              },
+              onPressed: () => setState(() {
+                _selectedStudentIds.removeAll(filtered.map((s) => s.id));
+              }),
               child: const Text('Clear Filtered'),
             ),
           ],
         ),
-        Container(
-          constraints: const BoxConstraints(maxHeight: 260),
-          decoration: BoxDecoration(
-            border: Border.all(
-              color: Theme.of(context).colorScheme.outlineVariant,
+        // Use a fixed-height box so the Stepper's unbounded vertical
+        // constraint doesn't cause a layout overflow red-screen.
+        SizedBox(
+          height: 280,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+              borderRadius: BorderRadius.circular(8),
             ),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: filtered.length,
-            itemBuilder: (_, i) {
-              final st = filtered[i];
-              final checked = _selectedStudentIds.contains(st.id);
-              return CheckboxListTile(
-                dense: true,
-                value: checked,
-                title: Text('${st.pin} • ${st.name}'),
-                subtitle: Text('Y${st.year} ${st.branch} ${st.classSection}'),
-                onChanged: (v) {
-                  setState(() {
-                    if (v == true) {
-                      _selectedStudentIds.add(st.id);
-                    } else {
-                      _selectedStudentIds.remove(st.id);
-                    }
-                  });
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: ListView.builder(
+                itemCount: filtered.length,
+                itemBuilder: (_, i) {
+                  final st = filtered[i];
+                  final checked = _selectedStudentIds.contains(st.id);
+                  return CheckboxListTile(
+                    dense: true,
+                    value: checked,
+                    title: Text('${st.pin} • ${st.name}'),
+                    subtitle:
+                        Text('Y${st.year} ${st.branch} ${st.classSection}'),
+                    onChanged: (v) => setState(() {
+                      if (v == true) {
+                        _selectedStudentIds.add(st.id);
+                      } else {
+                        _selectedStudentIds.remove(st.id);
+                      }
+                    }),
+                  );
                 },
-              );
-            },
+              ),
+            ),
           ),
         ),
       ],

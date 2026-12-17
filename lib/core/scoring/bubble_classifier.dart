@@ -71,27 +71,52 @@ class SetClassification {
 
 /// Classifies per-bubble fill scores into answered / blank / multiple / doubtful.
 /// Pure Dart with no Flutter imports.
+///
+/// Decision logic (in order):
+///
+///  1. Collect every bubble whose score >= [fillThreshold]  → "clearly filled".
+///  2. If 2+ clearly-filled bubbles exist → MULTIPLE (flag for review, pre-select all).
+///  3. If exactly 1 clearly-filled bubble → ANSWERED cleanly (no flag).
+///  4. No clearly-filled bubble → run dominant-winner check:
+///       a. Find the bubble with the highest fill score (bestScore, bestIdx).
+///       b. If bestScore <= blankThreshold → all bubbles are genuinely blank.
+///       c. Otherwise (bestScore is in the doubtful zone):
+///            • Compute gap = bestScore − secondBestScore.
+///            • gap >= dominantGap  →  accept as ANSWERED (no flag).
+///              The bubble stands out clearly even if below fillThreshold.
+///            • gap < dominantGap  →  DOUBTFUL, pre-select the best candidate
+///              so the reviewer only needs to confirm, not search.
 class BubbleClassifier {
   const BubbleClassifier([this.thresholds = const OmrThresholds()]);
 
   final OmrThresholds thresholds;
 
+  /// Minimum lead over the second-best bubble to auto-accept a sub-threshold winner.
+  static const double dominantGap = 0.08;
+
   QuestionClassification classifyQuestion({
     required int questionNumber,
     required List<double> fillScores,
   }) {
-    final marked = <int>[];
-    final doubtful = <int>[];
+    if (fillScores.isEmpty) {
+      return QuestionClassification(
+        questionNumber: questionNumber,
+        fillScores: const [],
+        detectedOptions: const [],
+        status: QuestionReadStatus.blank,
+        flag: AnswerFlag.none,
+      );
+    }
 
+    // --- Step 1: collect clearly-filled bubbles ---
+    final marked = <int>[];
     for (var i = 0; i < fillScores.length; i++) {
-      final score = fillScores[i];
-      if (score >= thresholds.fillThreshold) {
+      if (fillScores[i] >= thresholds.fillThreshold) {
         marked.add(i);
-      } else if (score > thresholds.blankThreshold) {
-        doubtful.add(i);
       }
     }
 
+    // --- Step 2: multiple clearly-filled → MULTIPLE ---
     if (marked.length >= 2) {
       return QuestionClassification(
         questionNumber: questionNumber,
@@ -102,16 +127,7 @@ class BubbleClassifier {
       );
     }
 
-    if (doubtful.isNotEmpty) {
-      return QuestionClassification(
-        questionNumber: questionNumber,
-        fillScores: List.unmodifiable(fillScores),
-        detectedOptions: List.unmodifiable(marked),
-        status: QuestionReadStatus.doubtful,
-        flag: AnswerFlag.doubtful,
-      );
-    }
-
+    // --- Step 3: exactly one clearly-filled → clean ANSWERED ---
     if (marked.length == 1) {
       return QuestionClassification(
         questionNumber: questionNumber,
@@ -122,12 +138,57 @@ class BubbleClassifier {
       );
     }
 
+    // --- Step 4: no clearly-filled bubble — dominant-winner check ---
+
+    // Find the index and score of the highest bubble.
+    var bestIdx = 0;
+    var bestScore = fillScores[0];
+    for (var i = 1; i < fillScores.length; i++) {
+      if (fillScores[i] > bestScore) {
+        bestScore = fillScores[i];
+        bestIdx = i;
+      }
+    }
+
+    // If the highest score is at or below blankThreshold, all bubbles are blank.
+    if (bestScore <= thresholds.blankThreshold) {
+      return QuestionClassification(
+        questionNumber: questionNumber,
+        fillScores: List.unmodifiable(fillScores),
+        detectedOptions: const [],
+        status: QuestionReadStatus.blank,
+        flag: AnswerFlag.none,
+      );
+    }
+
+    // Best bubble is in the doubtful zone — check whether it dominates.
+    var secondBest = -1.0;
+    for (var i = 0; i < fillScores.length; i++) {
+      if (i == bestIdx) continue;
+      if (fillScores[i] > secondBest) secondBest = fillScores[i];
+    }
+
+    final gap = bestScore - secondBest;
+
+    if (gap >= dominantGap) {
+      // Clear dominant winner — accept without flagging.
+      return QuestionClassification(
+        questionNumber: questionNumber,
+        fillScores: List.unmodifiable(fillScores),
+        detectedOptions: [bestIdx],
+        status: QuestionReadStatus.answered,
+        flag: AnswerFlag.none,
+      );
+    }
+
+    // Ambiguous — flag for review but pre-select the best candidate so the
+    // reviewer just confirms instead of hunting for the answer.
     return QuestionClassification(
       questionNumber: questionNumber,
       fillScores: List.unmodifiable(fillScores),
-      detectedOptions: const [],
-      status: QuestionReadStatus.blank,
-      flag: AnswerFlag.none,
+      detectedOptions: [bestIdx],
+      status: QuestionReadStatus.doubtful,
+      flag: AnswerFlag.doubtful,
     );
   }
 
@@ -142,16 +203,13 @@ class BubbleClassifier {
         fillScores: [],
       );
     }
-    final activeScores = fillScores.take(setCount).toList(growable: false);
-    final marked = <int>[];
-    final doubtful = <int>[];
 
+    final activeScores =
+        fillScores.take(setCount).toList(growable: false);
+    final marked = <int>[];
     for (var i = 0; i < activeScores.length; i++) {
-      final score = activeScores[i];
-      if (score >= thresholds.fillThreshold) {
+      if (activeScores[i] >= thresholds.fillThreshold) {
         marked.add(i);
-      } else if (score > thresholds.blankThreshold) {
-        doubtful.add(i);
       }
     }
 
@@ -162,13 +220,7 @@ class BubbleClassifier {
         fillScores: activeScores,
       );
     }
-    if (doubtful.isNotEmpty) {
-      return SetClassification(
-        setIndex: marked.length == 1 ? marked.first : null,
-        status: SetReadStatus.doubtful,
-        fillScores: activeScores,
-      );
-    }
+
     if (marked.length == 1) {
       return SetClassification(
         setIndex: marked.first,
@@ -176,6 +228,42 @@ class BubbleClassifier {
         fillScores: activeScores,
       );
     }
+
+    // No clearly-filled set bubble — dominant-winner check.
+    if (activeScores.isNotEmpty) {
+      var bestIdx = 0;
+      var bestScore = activeScores[0];
+      for (var i = 1; i < activeScores.length; i++) {
+        if (activeScores[i] > bestScore) {
+          bestScore = activeScores[i];
+          bestIdx = i;
+        }
+      }
+
+      if (bestScore > thresholds.blankThreshold) {
+        var secondBest = -1.0;
+        for (var i = 0; i < activeScores.length; i++) {
+          if (i == bestIdx) continue;
+          if (activeScores[i] > secondBest) secondBest = activeScores[i];
+        }
+        final gap = bestScore - secondBest;
+
+        if (gap >= dominantGap) {
+          return SetClassification(
+            setIndex: bestIdx,
+            status: SetReadStatus.valid,
+            fillScores: activeScores,
+          );
+        }
+
+        return SetClassification(
+          setIndex: bestIdx,
+          status: SetReadStatus.doubtful,
+          fillScores: activeScores,
+        );
+      }
+    }
+
     return SetClassification(
       setIndex: null,
       status: SetReadStatus.blank,

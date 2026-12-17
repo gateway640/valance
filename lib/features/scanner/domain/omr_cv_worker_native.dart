@@ -181,27 +181,9 @@ class OmrCvWorker {
   }
 
   static void _workerMain(SendPort handshakePort) {
-    final dict = cv.ArucoDictionary.predefined(
-      cv.PredefinedDictionaryType.DICT_4X4_50,
-    );
-    final params = cv.ArucoDetectorParameters.empty()
-      ..adaptiveThreshWinSizeMin = 3
-      ..adaptiveThreshWinSizeMax = 25
-      ..adaptiveThreshWinSizeStep = 8
-      ..adaptiveThreshConstant = 7.0
-      ..minMarkerPerimeterRate = 0.018
-      ..maxMarkerPerimeterRate = 1.0
-      ..polygonalApproxAccuracyRate = 0.05
-      ..cornerRefinementMethod = 1
-      ..cornerRefinementWinSize = 5
-      ..cornerRefinementMaxIterations = 30
-      ..cornerRefinementMinAccuracy = 0.05
-      ..errorCorrectionRate = 0.6;
-    final detector = cv.ArucoDetector.create(dict, params);
-
     final inbox = RawReceivePort((dynamic msg) {
       if (msg is _CvWorkerRequest) {
-        final response = _processInIsolate(detector, msg);
+        final response = _processInIsolate(msg);
         msg.replyPort.send(response);
       }
     });
@@ -210,7 +192,6 @@ class OmrCvWorker {
   }
 
   static CvWorkerResponse _processInIsolate(
-    cv.ArucoDetector detector,
     _CvWorkerRequest req,
   ) {
     final sw = Stopwatch()..start();
@@ -248,39 +229,7 @@ class OmrCvWorker {
         directFrameQuad = _detectSheetOuterFrame(gray, imgW, imgH);
       }
 
-      // 2. Fallback: support legacy DICT_4X4_50 ArUco markers if neither frame nor corner squares found.
-      if (directFrameQuad == null && foundMarkers.length < 4) {
-        final (cornersVec, idsVec, rejectedVec) = detector.detectMarkers(gray);
-        final arucoFound = <int, List<LayoutPoint>>{};
-        try {
-          final allCorners = cornersVec.copyToList();
-          final idCount = math.min(idsVec.length, allCorners.length);
-          for (var i = 0; i < idCount; i++) {
-            final id = idsVec[i];
-            if (id < 0 || id > 3) continue;
-            final pts = allCorners[i];
-            if (pts.length != 4) continue;
-            final converted = pts
-                .map((p) => LayoutPoint(p.x, p.y))
-                .toList(growable: false);
-            for (final p in pts) {
-              p.dispose();
-            }
-            if (!arucoFound.containsKey(id) ||
-                _perimeter(converted) > _perimeter(arucoFound[id]!)) {
-              arucoFound[id] = converted;
-            }
-          }
-        } finally {
-          cornersVec.dispose();
-          idsVec.dispose();
-          rejectedVec.dispose();
-        }
-        if (arucoFound.length > foundMarkers.length) {
-          foundMarkers = arucoFound;
-        }
-      }
-
+      // 2. If neither corner squares nor outer frame found, report no sheet.
       final overlays = directFrameQuad != null
           ? List.generate(
               4,
@@ -709,6 +658,7 @@ class OmrCvWorker {
     final darkSamples = <int>[];
     final paperSamples = <int>[];
 
+    // --- Sample dark ink from marker corners ---
     for (final marker in SheetLayout.markers) {
       final cellMm = marker.sizeMm / 6.0;
       final innerLeftMm = marker.topLeftMm.x + cellMm * 0.5;
@@ -746,8 +696,33 @@ class OmrCvWorker {
       }
     }
 
+    // --- Also sample paper brightness from the inter-bubble grid whitespace ---
+    // Sample a 5×5 grid of points in the question grid area, positioned
+    // between columns so they land on paper, not on bubble ink.
+    final gridTop = layout.mmToWarpedPxY(layout.questionGridTopMm).round();
+    final gridBot = layout.mmToWarpedPxY(layout.questionGridBottomMm).round();
+    final gridLeft = layout.mmToWarpedPxX(12.0).round();
+    final gridRight = layout.mmToWarpedPxX(198.0).round();
+    const paperGridSteps = 5;
+    for (var gy = 0; gy <= paperGridSteps; gy++) {
+      for (var gx = 0; gx <= paperGridSteps; gx++) {
+        final px = (gridLeft + (gridRight - gridLeft) * gx / paperGridSteps)
+            .round()
+            .clamp(0, w - 1);
+        final py = (gridTop + (gridBot - gridTop) * gy / paperGridSteps)
+            .round()
+            .clamp(0, h - 1);
+        final v = gray[py * w + px];
+        // Only keep values that look like paper (not dark ink, not glare).
+        if (v >= 160 && v <= 248) paperSamples.add(v);
+      }
+    }
+
     darkSamples.sort();
     paperSamples.sort();
+
+    // Use the 25th-percentile of dark samples as the black level,
+    // and the 75th-percentile of paper samples as the paper level.
     final black = darkSamples.isEmpty
         ? 0.0
         : darkSamples[(darkSamples.length * 0.25).floor()].toDouble();
@@ -778,6 +753,7 @@ class OmrCvWorker {
       () => _buildOffsets(radiusPx),
     );
 
+    // --- Inner fill measurement (70% of radius) ---
     var innerSum = 0;
     var innerCount = 0;
     for (final (dx, dy) in offsets.inner) {
@@ -791,33 +767,52 @@ class OmrCvWorker {
     if (innerCount == 0) return 0.0;
     final innerMean = innerSum / innerCount;
 
-    final ringValues = List<int>.filled(offsets.ring.length, 0);
-    var ringCount = 0;
+    // --- Local paper estimation from the tight ring just outside the bubble ---
+    // Ring range 1.10x–1.35x keeps us firmly between this bubble and its
+    // neighbour even on the densest 200-question grid (bubbles ~1.3× diameter
+    // apart centre-to-centre at minimum).
+    final ringValues = <int>[];
     for (final (dx, dy) in offsets.ring) {
       final px = cx + dx;
       final py = cy + dy;
       if (px >= 0 && px < w && py >= 0 && py < h) {
-        ringValues[ringCount++] = gray[py * w + px];
+        ringValues.add(gray[py * w + px]);
       }
     }
 
     double localPaper = globalPaper;
-    if (ringCount >= 8) {
-      final active = ringValues.sublist(0, ringCount)..sort();
-      localPaper = active[(ringCount * 0.75).floor()].toDouble();
+    if (ringValues.length >= 6) {
+      ringValues.sort();
+      // Take the upper 50th–85th percentile of the ring to estimate paper
+      // brightness — this avoids outliers from the printed bubble outline
+      // (which pulls dark) and any slight bleed from a nearby filled bubble
+      // (which could pull bright or dark).
+      final lo = (ringValues.length * 0.50).floor();
+      final hi = (ringValues.length * 0.85).floor();
+      var ringSum = 0;
+      var ringCount = 0;
+      for (var i = lo; i <= hi && i < ringValues.length; i++) {
+        ringSum += ringValues[i];
+        ringCount++;
+      }
+      if (ringCount > 0) localPaper = ringSum / ringCount;
     }
 
+    // Scale black level proportionally so the reference pair is self-consistent.
     final localBlack = globalBlack * (localPaper / math.max(globalPaper, 1.0));
-    final span = math.max(localPaper - localBlack, 35.0);
+    // Enforce a minimum meaningful dynamic range of 40 grey levels.
+    final span = math.max(localPaper - localBlack, 40.0);
     final rawScore = (localPaper - innerMean) / span;
     return rawScore.clamp(0.0, 1.0);
   }
 
   static _BubbleMaskOffsets _buildOffsets(double radiusPx) {
+    // Inner zone: 70% of radius — the unambiguously filled core.
     final innerR = 0.70 * radiusPx;
-    final ringInnerR = 1.15 * radiusPx;
-    // Keep ring compact so dense 6-column / 200-Q grids never sample neighbor bubbles.
-    final ringOuterR = 1.50 * radiusPx;
+    // Ring zone: 1.10x–1.35x of radius — just outside the bubble outline,
+    // well clear of neighbouring bubbles even at maximum grid density.
+    final ringInnerR = 1.10 * radiusPx;
+    final ringOuterR = 1.35 * radiusPx;
 
     final innerR2 = innerR * innerR;
     final ringInnerR2 = ringInnerR * ringInnerR;
@@ -833,6 +828,7 @@ class OmrCvWorker {
         if (d2 <= innerR2) {
           inner.add((dx, dy));
         } else if (d2 >= ringInnerR2 && d2 <= ringOuterR2) {
+          // Subsample every other pixel to keep the loop fast.
           if (((dx + dy) & 1) == 0) {
             ring.add((dx, dy));
           }
