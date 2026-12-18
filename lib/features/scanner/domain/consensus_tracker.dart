@@ -1,5 +1,5 @@
 import '../../../core/scoring/bubble_classifier.dart';
-import '../../../core/scoring/omr_thresholds.dart';
+import '../../../omr/score/decide.dart';
 import 'scan_pipeline_models.dart';
 
 enum ConsensusState {
@@ -29,12 +29,11 @@ class ConsensusDecision {
   final bool setDisagreed;
 }
 
-/// Enforces 3-consecutive-frame agreement and suppresses duplicate scans of the
-/// same sheet until a different sheet appears.
+/// Optional multi-frame agreement tracker over [OmrFrameResult] coverages.
 class ConsensusTracker {
-  ConsensusTracker({this.thresholds = const OmrThresholds()});
+  ConsensusTracker({this.requiredFrames = 3});
 
-  final OmrThresholds thresholds;
+  final int requiredFrames;
   final List<OmrFrameResult> _buffer = [];
   String? _activeKey;
   String? _lastAcceptedKey;
@@ -42,27 +41,23 @@ class ConsensusTracker {
   String? get lastAcceptedKey => _lastAcceptedKey;
   int get currentBufferCount => _buffer.length;
 
-  /// Clears active frame buffer without clearing the last accepted sheet lock.
   void clearBuffer() {
     _buffer.clear();
     _activeKey = null;
   }
 
-  /// Clears the duplicate sheet lock so the previous sheet can be scanned again
-  /// (for example after Undo or Replace).
   void clearLock() {
     _lastAcceptedKey = null;
     clearBuffer();
   }
 
-  /// Records one valid warped [frame] (with non-null [OmrFrameResult.codePayload]).
   ConsensusDecision addFrame(OmrFrameResult frame) {
     final payload = frame.codePayload;
     if (payload == null) {
       return ConsensusDecision(
         state: ConsensusState.collecting,
         framesCollected: 0,
-        requiredFrames: thresholds.consensusFrames,
+        requiredFrames: requiredFrames,
       );
     }
 
@@ -71,7 +66,7 @@ class ConsensusTracker {
       return ConsensusDecision(
         state: ConsensusState.ignoredAlreadyScanned,
         framesCollected: 0,
-        requiredFrames: thresholds.consensusFrames,
+        requiredFrames: requiredFrames,
         sheetKey: key,
       );
     }
@@ -82,17 +77,16 @@ class ConsensusTracker {
     }
 
     _buffer.add(frame);
-    if (_buffer.length < thresholds.consensusFrames) {
+    if (_buffer.length < requiredFrames) {
       return ConsensusDecision(
         state: ConsensusState.collecting,
         framesCollected: _buffer.length,
-        requiredFrames: thresholds.consensusFrames,
+        requiredFrames: requiredFrames,
         sheetKey: key,
       );
     }
 
-    // Merge the last N consecutive frames.
-    final frames = _buffer.sublist(_buffer.length - thresholds.consensusFrames);
+    final frames = _buffer.sublist(_buffer.length - requiredFrames);
     final merged = _mergeFrames(frames);
     _lastAcceptedKey = key;
     _buffer.clear();
@@ -102,8 +96,8 @@ class ConsensusTracker {
       state: merged.disagreedQuestions.isEmpty && !merged.setDisagreed
           ? ConsensusState.accepted
           : ConsensusState.acceptedWithDisagreementFlags,
-      framesCollected: thresholds.consensusFrames,
-      requiredFrames: thresholds.consensusFrames,
+      framesCollected: requiredFrames,
+      requiredFrames: requiredFrames,
       sheetKey: key,
       mergedResult: merged.result,
       disagreedQuestions: merged.disagreedQuestions,
@@ -124,12 +118,12 @@ class ConsensusTracker {
     for (var qi = 0; qi < qCount; qi++) {
       final firstQ = frames.first.questions[qi];
       final optCount = firstQ.fillScores.length;
-      final avgScores = List<double>.filled(optCount, 0.0);
 
+      final avgCov = List<double>.filled(optCount, 0.0);
       for (final f in frames) {
         final q = f.questions[qi];
-        for (var oi = 0; oi < optCount; oi++) {
-          avgScores[oi] += q.fillScores[oi] / frames.length;
+        for (var oi = 0; oi < optCount && oi < q.fillScores.length; oi++) {
+          avgCov[oi] += q.fillScores[oi] / frames.length;
         }
       }
 
@@ -149,10 +143,12 @@ class ConsensusTracker {
         mergedQuestions.add(
           QuestionClassification(
             questionNumber: firstQ.questionNumber,
-            fillScores: List.unmodifiable(avgScores),
+            fillScores: List.unmodifiable(avgCov),
             detectedOptions: firstOpts,
             status: firstQ.status,
             flag: firstQ.flag,
+            omrStatus: firstQ.omrStatus,
+            confidence: firstQ.confidence,
           ),
         );
       } else {
@@ -160,10 +156,12 @@ class ConsensusTracker {
         mergedQuestions.add(
           QuestionClassification(
             questionNumber: firstQ.questionNumber,
-            fillScores: List.unmodifiable(avgScores),
+            fillScores: List.unmodifiable(avgCov),
             detectedOptions: base.questions[qi].detectedOptions,
             status: QuestionReadStatus.doubtful,
             flag: AnswerFlag.doubtful,
+            omrStatus: Status.ambiguous,
+            confidence: 0.0,
           ),
         );
       }
@@ -190,39 +188,41 @@ class ConsensusTracker {
           break;
         }
       }
-      if (setDisagreed) {
-        mergedSet = SetClassification(
-          setIndex: null,
-          status: SetReadStatus.doubtful,
-          fillScores: avgSetScores,
-        );
-      } else {
-        mergedSet = SetClassification(
-          setIndex: firstSet.setIndex,
-          status: firstSet.status,
-          fillScores: avgSetScores,
-        );
-      }
+      mergedSet = SetClassification(
+        setIndex: setDisagreed ? null : firstSet.setIndex,
+        status: setDisagreed ? SetReadStatus.doubtful : firstSet.status,
+        fillScores: avgSetScores,
+      );
     }
 
-    final merged = OmrFrameResult(
-      status: base.status,
-      instruction: base.instruction,
-      detectedMarkers: base.detectedMarkers,
-      blurVariance: base.blurVariance,
-      glareRatio: base.glareRatio,
-      sheetAreaRatio: base.sheetAreaRatio,
-      processingMs: base.processingMs,
-      codePayload: base.codePayload,
-      rawBarcodeText: base.rawBarcodeText,
-      setClassification: mergedSet,
-      questions: mergedQuestions,
-      warpedGrayBytes: base.warpedGrayBytes,
-      warpedPngBytes: base.warpedPngBytes,
-    );
-
     return (
-      result: merged,
+      result: OmrFrameResult(
+        status: base.status,
+        instruction: base.instruction,
+        detectedMarkers: base.detectedMarkers,
+        detectedQuadNormalized: base.detectedQuadNormalized,
+        blurVariance: base.blurVariance,
+        glareRatio: base.glareRatio,
+        sheetAreaRatio: base.sheetAreaRatio,
+        sourceBubblePx: base.sourceBubblePx,
+        maxRuleLineOffsetPx: base.maxRuleLineOffsetPx,
+        sheetQuality: base.sheetQuality,
+        mu0: base.mu0,
+        mu1: base.mu1,
+        emptyThreshold: base.emptyThreshold,
+        filledThreshold: base.filledThreshold,
+        rotated180: base.rotated180,
+        warpedWidth: base.warpedWidth,
+        warpedHeight: base.warpedHeight,
+        processingMs: base.processingMs,
+        codePayload: base.codePayload,
+        rawBarcodeText: base.rawBarcodeText,
+        setClassification: mergedSet,
+        questions: mergedQuestions,
+        warpedGrayBytes: base.warpedGrayBytes,
+        warpedPngBytes: base.warpedPngBytes,
+        alignedOverlayPngBytes: base.alignedOverlayPngBytes,
+      ),
       disagreedQuestions: disagreedQuestions,
       setDisagreed: setDisagreed,
     );

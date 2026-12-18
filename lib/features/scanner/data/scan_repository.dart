@@ -159,11 +159,24 @@ class ScanRepository {
     );
   }
 
+  Future<String> _saveOriginalPhoto({
+    required int examId,
+    required String tag,
+    required Uint8List rawBytes,
+  }) {
+    return MediaStore.saveBytes(
+      category: 'scans/exam_$examId/original',
+      filename: '${tag}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      bytes: rawBytes,
+    );
+  }
+
   /// Saves a processed scan frame and its answers atomically immediately after scanning.
   Future<ScanSaveResult> saveScan({
     required Exam exam,
     required OmrFrameResult frameResult,
     required Uint8List pngBytes,
+    Uint8List? originalPhotoBytes,
     int? explicitExamStudentId,
     int? explicitPage,
     bool replaceExisting = true,
@@ -195,11 +208,20 @@ class ScanRepository {
         frameResult.questions.any((q) => q.flag != AnswerFlag.none);
     final requiresStudentPick = examStudentId == null;
 
+    final tag = '${frameResult.codePayload?.studentCode ?? "manual"}_p$page';
     final imagePath = await _saveWarpedSheetImage(
       examId: exam.id,
-      tag: '${frameResult.codePayload?.studentCode ?? "manual"}_p$page',
+      tag: tag,
       pngBytes: pngBytes,
     );
+    String? originalImagePath;
+    if (originalPhotoBytes != null && originalPhotoBytes.isNotEmpty) {
+      originalImagePath = await _saveOriginalPhoto(
+        examId: exam.id,
+        tag: tag,
+        rawBytes: originalPhotoBytes,
+      );
+    }
 
     final scanId = await _db.transaction(() async {
       if (replaceExisting && examStudentId != null) {
@@ -213,6 +235,7 @@ class ScanRepository {
             .get();
         for (final old in oldScans) {
           await MediaStore.deleteFile(old.imagePath);
+          await MediaStore.deleteFile(old.originalImagePath);
           await (_db.delete(_db.scans)..where((t) => t.id.equals(old.id))).go();
         }
       }
@@ -230,6 +253,8 @@ class ScanRepository {
               page: page,
               setLabel: Value(setLabel),
               imagePath: imagePath,
+              originalImagePath: Value(originalImagePath),
+              sheetQuality: Value(frameResult.sheetQuality),
               status: status,
               scannedAt: Value(DateTime.now()),
             ),
@@ -243,6 +268,9 @@ class ScanRepository {
                 detectedOptions: jsonEncode(q.detectedOptions),
                 finalOptions: jsonEncode(q.detectedOptions),
                 fillScores: jsonEncode(q.fillScores),
+                status: Value(q.omrStatus.name),
+                confidence: Value(q.confidence),
+                reviewed: const Value(false),
                 flag: Value(q.flag.dbValue),
               ),
             );
@@ -378,17 +406,24 @@ class ScanRepository {
     await _examRepo.recalculateAllResults(exam.id);
   }
 
-  /// Resolves or corrects an individual answer during Review.
+  /// Resolves or corrects an individual answer during Stage 10 Human Review.
   Future<void> updateAnswerFinalOptions({
     required Exam exam,
     required int scanId,
     required int answerId,
     required List<int> finalOptions,
+    String? resolvedStatus,
   }) async {
+    final nextStatus = resolvedStatus ??
+        (finalOptions.isEmpty
+            ? 'blank'
+            : (finalOptions.length >= 2 ? 'multiple' : 'marked'));
     await _db.transaction(() async {
       await (_db.update(_db.answers)..where((t) => t.id.equals(answerId))).write(
         AnswersCompanion(
           finalOptions: Value(jsonEncode(finalOptions)),
+          status: Value(nextStatus),
+          reviewed: const Value(true),
           flag: const Value('none'),
         ),
       );
@@ -443,6 +478,7 @@ class ScanRepository {
           .getSingleOrNull();
       if (scan == null) return;
       await MediaStore.deleteFile(scan.imagePath);
+      await MediaStore.deleteFile(scan.originalImagePath);
       await (_db.delete(_db.scans)..where((t) => t.id.equals(scanId))).go();
       await _examRepo.cancelApprovalIfNeeded(exam.id);
       if (scan.examStudentId != null) {

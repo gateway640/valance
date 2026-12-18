@@ -15,9 +15,11 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/layout/sheet_layout.dart';
 import '../../../core/widgets/common_states.dart';
+import '../../../omr/align/page_detector.dart'
+    show LiveCaptureStabilityTracker, LivePreviewDetection;
+import '../../../omr/template/sheet_template.dart' show Point2D;
 import '../../exams/presentation/exams_controller.dart';
 import '../../students/presentation/students_controller.dart';
-import '../domain/consensus_tracker.dart';
 import '../domain/omr_frame_processor.dart';
 import '../domain/scan_pipeline_models.dart';
 import 'scanner_controller.dart';
@@ -37,12 +39,17 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
   String? _cameraError;
   bool _torchOn = false;
   bool _isProcessingFrame = false;
+  bool _isCapturingPhoto = false;
   bool _pausedForDialog = false;
   bool _showDebugOverlay = false;
 
-  final ConsensusTracker _consensus = ConsensusTracker();
+  final LiveCaptureStabilityTracker _stability = LiveCaptureStabilityTracker(
+    requiredHoldMs: 600,
+  );
   final AudioPlayer _audioPlayer = AudioPlayer();
 
+  OmrLiveFrameResult? _liveResult;
+  double _stableProgress = 0.0;
   OmrFrameResult? _latestFrame;
   String _guidance = 'Point camera at OMR sheet';
   int _sessionScannedCount = 0;
@@ -74,8 +81,8 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       if (mounted) {
         setState(() {
           _cameraError = kIsWeb
-              ? 'Live OpenCV scanner runs on Android / desktop native builds.'
-              : 'Live camera streaming is active on Android/iOS. Use "Import Photo" below to scan sheets on desktop.';
+              ? 'Live OpenCV scanner runs on Android / iOS native builds.'
+              : 'Live camera streaming runs on Android/iOS. Use "Import Photo" below to scan saved OMR photos on desktop.';
         });
       }
       return;
@@ -85,7 +92,9 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       final perm = await Permission.camera.request();
       if (!perm.isGranted) {
         if (mounted) {
-          setState(() => _cameraError = 'Camera permission is required to scan sheets.');
+          setState(
+            () => _cameraError = 'Camera permission is required to scan sheets.',
+          );
         }
         return;
       }
@@ -105,7 +114,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
 
       final ctrl = CameraController(
         back,
-        ResolutionPreset.high,
+        ResolutionPreset.veryHigh,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.yuv420,
       );
@@ -128,17 +137,20 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
   }
 
   void _onCameraFrame(CameraImage image) {
-    if (_isProcessingFrame || _pausedForDialog || !mounted) return;
+    if (_isProcessingFrame ||
+        _isCapturingPhoto ||
+        _pausedForDialog ||
+        !mounted) {
+      return;
+    }
     final exam = ref.read(examStreamProvider(widget.examId)).value;
     if (exam == null) return;
 
     _isProcessingFrame = true;
     final plane = image.planes.first;
-    final isBgra = image.planes.length == 1 &&
-        plane.bytesPerPixel == 4;
+    final isBgra = image.planes.length == 1 && plane.bytesPerPixel == 4;
     final bytesCopy = Uint8List.fromList(plane.bytes);
-    final sensorOri =
-        _cameraController?.description.sensorOrientation ?? 90;
+    final sensorOri = _cameraController?.description.sensorOrientation ?? 90;
 
     final input = OmrCameraFrameInput(
       bytes: bytesCopy,
@@ -149,60 +161,123 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       isBgra: isBgra,
     );
 
-    _processFrame(exam, input);
+    _processLivePreviewFrame(exam, input);
   }
 
-  Future<void> _processFrame(Exam exam, OmrCameraFrameInput input) async {
+  Future<void> _processLivePreviewFrame(
+    Exam exam,
+    OmrCameraFrameInput input,
+  ) async {
     try {
-      final layout = SheetLayout(
-        questionCount: exam.questionCount,
-        optionCount: exam.optionCount,
-        setCount: exam.setCount,
-        codeType: SheetCodeType.fromDb(exam.codeType),
-        includePhoto: exam.includePhoto,
-        version: exam.layoutVersion,
-      );
+      final layout = _layoutForExam(exam);
       final processor = ref.read(scannerControllerProvider.notifier).processor;
-      final res = await processor.processCameraFrame(
-        input,
-        layout: layout,
-        expectedExamCode: exam.code,
-        encodeWarpedPng: false,
+      final live = await processor.detectLiveFrame(input, layout: layout);
+      if (!mounted || _pausedForDialog || _isCapturingPhoto) return;
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final update = _stability.update(
+        _toEngineLiveDetection(live),
+        nowMs,
       );
-      if (!mounted) return;
 
-      if (res.status == ScanPipelineStatus.ready) {
-        final decision = _consensus.addFrame(res);
-        setState(() {
-          _latestFrame = res;
-          if (decision.state == ConsensusState.ignoredAlreadyScanned) {
-            _guidance = 'Already scanned — show next sheet';
-          } else if (decision.state == ConsensusState.collecting) {
-            _guidance =
-                'Hold steady (${decision.framesCollected}/${decision.requiredFrames})';
-          }
-        });
+      setState(() {
+        _liveResult = live;
+        _stableProgress = update.stableProgress;
+        _guidance = update.statusMessage;
+      });
 
-        if (decision.state == ConsensusState.accepted ||
-            decision.state == ConsensusState.acceptedWithDisagreementFlags) {
-          final merged = decision.mergedResult!;
-          await _handleAcceptedSheet(exam, merged);
-        }
-      } else {
-        if (res.status != ScanPipelineStatus.codeNotFound) {
-          _consensus.clearBuffer();
-        }
-        setState(() {
-          _latestFrame = res;
-          _guidance = res.instruction;
-        });
+      if (update.shouldCapture) {
+        await _captureAndScanFullRes(exam);
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _guidance = 'Frame error: $e');
+        setState(() => _guidance = 'Preview error: $e');
       }
     } finally {
       _isProcessingFrame = false;
+    }
+  }
+
+  Future<void> _captureAndScanFullRes(Exam exam) async {
+    final ctrl = _cameraController;
+    if (ctrl == null || !_cameraReady || _isCapturingPhoto || _pausedForDialog) {
+      return;
+    }
+
+    _isCapturingPhoto = true;
+    final capturedQuad = _liveResult?.quadNormalized
+        .map((p) => Point2D(p.x, p.y))
+        .toList(growable: false);
+
+    try {
+      if (mounted) {
+        setState(() => _guidance = 'Taking full-resolution photo...');
+      }
+      if (ctrl.value.isStreamingImages) {
+        await ctrl.stopImageStream();
+      }
+      final xfile = await ctrl.takePicture();
+      final photoBytes = await xfile.readAsBytes();
+      _stability.markCaptured(
+        DateTime.now().millisecondsSinceEpoch,
+        capturedQuad,
+      );
+
+      if (!mounted) return;
+      setState(() => _guidance = 'Aligning & scoring sheet...');
+
+      final layout = _layoutForExam(exam);
+      final processor = ref.read(scannerControllerProvider.notifier).processor;
+      final res = await processor.processEncodedImage(
+        photoBytes,
+        layout: layout,
+        expectedExamCode: exam.code,
+        encodeWarpedPng: true,
+      );
+      if (!mounted) return;
+
+      setState(() {
+        _latestFrame = res;
+        _stableProgress = 0.0;
+        _guidance = res.instruction;
+      });
+
+      if (res.status == ScanPipelineStatus.ready) {
+        await _handleAcceptedSheet(
+          exam,
+          res,
+          originalPhotoBytes: photoBytes,
+        );
+      } else if (res.status == ScanPipelineStatus.codeNotFound &&
+          res.warpedGrayBytes != null) {
+        await _handleCodeFailedFallback(
+          exam,
+          res,
+          originalPhotoBytes: photoBytes,
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(res.instruction)),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _guidance = 'Capture failed: $e');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Capture failed: $e')),
+        );
+      }
+    } finally {
+      _isCapturingPhoto = false;
+      if (mounted &&
+          _cameraController != null &&
+          _cameraController!.value.isInitialized &&
+          _cameraController!.supportsImageStreaming() &&
+          !_cameraController!.value.isStreamingImages) {
+        try {
+          await _cameraController!.startImageStream(_onCameraFrame);
+        } catch (_) {}
+      }
     }
   }
 
@@ -213,14 +288,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
 
-      final layout = SheetLayout(
-        questionCount: exam.questionCount,
-        optionCount: exam.optionCount,
-        setCount: exam.setCount,
-        codeType: SheetCodeType.fromDb(exam.codeType),
-        includePhoto: exam.includePhoto,
-        version: exam.layoutVersion,
-      );
+      final layout = _layoutForExam(exam);
       final processor = ref.read(scannerControllerProvider.notifier).processor;
       final res = await processor.processEncodedImage(
         bytes,
@@ -235,10 +303,18 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       });
 
       if (res.status == ScanPipelineStatus.ready) {
-        await _handleAcceptedSheet(exam, res);
+        await _handleAcceptedSheet(
+          exam,
+          res,
+          originalPhotoBytes: bytes,
+        );
       } else if (res.status == ScanPipelineStatus.codeNotFound &&
           res.warpedGrayBytes != null) {
-        await _handleCodeFailedFallback(exam, res);
+        await _handleCodeFailedFallback(
+          exam,
+          res,
+          originalPhotoBytes: bytes,
+        );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(res.instruction)),
@@ -255,7 +331,11 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     }
   }
 
-  Future<void> _handleAcceptedSheet(Exam exam, OmrFrameResult res) async {
+  Future<void> _handleAcceptedSheet(
+    Exam exam,
+    OmrFrameResult res, {
+    Uint8List? originalPhotoBytes,
+  }) async {
     _pausedForDialog = true;
     try {
       final controller = ref.read(scannerControllerProvider.notifier);
@@ -303,12 +383,17 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       }
 
       final pngBytes = res.warpedPngBytes ??
-          await controller.processor.encodeGrayToPng(res.warpedGrayBytes!);
+          await controller.processor.encodeGrayToPng(
+            res.warpedGrayBytes!,
+            width: res.warpedWidth > 0 ? res.warpedWidth : 2080,
+            height: res.warpedHeight > 0 ? res.warpedHeight : 2930,
+          );
 
       final saveRes = await controller.saveScannedSheet(
         exam: exam,
         frameResult: res,
         pngBytes: pngBytes,
+        originalPhotoBytes: originalPhotoBytes,
         explicitExamStudentId: matchedEs?.id,
         explicitPage: payload.page,
         replaceExisting: replaceExisting,
@@ -317,7 +402,6 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       await _playSuccessFeedback();
       if (!mounted) return;
 
-      // Spare sheet or unmapped code -> ask teacher to pick the student manually.
       var label = matchedEs != null && matchedEs.snapshotName.isNotEmpty
           ? '${matchedEs.snapshotPin} · ${matchedEs.snapshotName}'
           : 'Spare (${payload.studentCode})';
@@ -354,35 +438,49 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     }
   }
 
-  Future<void> _handleCodeFailedFallback(Exam exam, OmrFrameResult res) async {
-    final choice = await _pickStudentAndPageDialog(exam);
-    if (choice == null || !mounted) return;
+  Future<void> _handleCodeFailedFallback(
+    Exam exam,
+    OmrFrameResult res, {
+    Uint8List? originalPhotoBytes,
+  }) async {
+    _pausedForDialog = true;
+    try {
+      final choice = await _pickStudentAndPageDialog(exam);
+      if (choice == null || !mounted) return;
 
-    final controller = ref.read(scannerControllerProvider.notifier);
-    final pngBytes = res.warpedPngBytes ??
-        await controller.processor.encodeGrayToPng(res.warpedGrayBytes!);
+      final controller = ref.read(scannerControllerProvider.notifier);
+      final pngBytes = res.warpedPngBytes ??
+          await controller.processor.encodeGrayToPng(
+            res.warpedGrayBytes!,
+            width: res.warpedWidth > 0 ? res.warpedWidth : 2080,
+            height: res.warpedHeight > 0 ? res.warpedHeight : 2930,
+          );
 
-    final saveRes = await controller.saveScannedSheet(
-      exam: exam,
-      frameResult: res,
-      pngBytes: pngBytes,
-      explicitPage: choice.page,
-      replaceExisting: true,
-    );
-    await controller.assignScanToStudent(
-      exam: exam,
-      scanId: saveRes.scanId,
-      student: choice.student,
-    );
-    await _playSuccessFeedback();
-    if (!mounted) return;
-    setState(() {
-      _sessionScannedCount++;
-      _lastSavedScanId = saveRes.scanId;
-      _lastStudentSummary =
-          '${choice.student.pin} · ${choice.student.name} (Manual P${choice.page})';
-      _guidance = 'Saved manually for ${choice.student.name}';
-    });
+      final saveRes = await controller.saveScannedSheet(
+        exam: exam,
+        frameResult: res,
+        pngBytes: pngBytes,
+        originalPhotoBytes: originalPhotoBytes,
+        explicitPage: choice.page,
+        replaceExisting: true,
+      );
+      await controller.assignScanToStudent(
+        exam: exam,
+        scanId: saveRes.scanId,
+        student: choice.student,
+      );
+      await _playSuccessFeedback();
+      if (!mounted) return;
+      setState(() {
+        _sessionScannedCount++;
+        _lastSavedScanId = saveRes.scanId;
+        _lastStudentSummary =
+            '${choice.student.pin} · ${choice.student.name} (Manual P${choice.page})';
+        _guidance = 'Saved manually for ${choice.student.name}';
+      });
+    } finally {
+      _pausedForDialog = false;
+    }
   }
 
   Future<Student?> _pickStudentDialog() async {
@@ -452,7 +550,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     final scanId = _lastSavedScanId;
     if (scanId == null) return;
     await ref.read(scannerControllerProvider.notifier).undoScan(exam, scanId);
-    _consensus.clearLock();
+    _stability.reset();
     if (!mounted) return;
     setState(() {
       _lastSavedScanId = null;
@@ -461,6 +559,15 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       _guidance = 'Last scan undone. Ready to scan.';
     });
   }
+
+  static SheetLayout _layoutForExam(Exam exam) => SheetLayout(
+        questionCount: exam.questionCount,
+        optionCount: exam.optionCount,
+        setCount: exam.setCount,
+        codeType: SheetCodeType.fromDb(exam.codeType),
+        includePhoto: exam.includePhoto,
+        version: exam.layoutVersion,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -482,6 +589,9 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         }
 
         final totalScanned = scansAsync.value?.length ?? _sessionScannedCount;
+        final liveQuad = _liveResult?.quadNormalized ?? const <LayoutPoint>[];
+        final isReadyLive =
+            (_liveResult?.pageFound ?? false) && (_liveResult?.isQualityAcceptable ?? false);
 
         return Scaffold(
           backgroundColor: Colors.black,
@@ -493,7 +603,9 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
               IconButton(
                 tooltip: 'Debug Overlay',
                 icon: Icon(
-                  _showDebugOverlay ? Icons.bug_report : Icons.bug_report_outlined,
+                  _showDebugOverlay
+                      ? Icons.bug_report
+                      : Icons.bug_report_outlined,
                 ),
                 onPressed: () =>
                     setState(() => _showDebugOverlay = !_showDebugOverlay),
@@ -513,26 +625,37 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
           ),
           body: Column(
             children: [
-              // Top Guidance Banner
               Container(
                 width: double.infinity,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                color: _latestFrame?.status == ScanPipelineStatus.ready
+                color: isReadyLive || _latestFrame?.status == ScanPipelineStatus.ready
                     ? Colors.green.shade800
                     : Colors.blueGrey.shade900,
-                child: Text(
-                  _guidance,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _guidance,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
+                    ),
+                    if (_stableProgress > 0.0 && _stableProgress < 1.0) ...[
+                      const SizedBox(height: 6),
+                      LinearProgressIndicator(
+                        value: _stableProgress,
+                        minHeight: 4,
+                        backgroundColor: Colors.white24,
+                        color: Colors.greenAccent,
+                      ),
+                    ],
+                  ],
                 ),
               ),
-
-              // Camera Viewport + Live Marker Overlay
               Expanded(
                 child: Stack(
                   fit: StackFit.expand,
@@ -550,25 +673,30 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
                           ),
                         ),
                       ),
-                    if (_latestFrame != null)
-                      CustomPaint(
-                        painter: _MarkerOverlayPainter(
-                          markers: _latestFrame!.detectedMarkers,
-                          allFound: _latestFrame!.hasAllMarkers,
-                        ),
+                    CustomPaint(
+                      painter: _PageOutlinePainter(
+                        quadNormalized: liveQuad.isNotEmpty
+                            ? liveQuad
+                            : (_latestFrame?.detectedQuadNormalized ?? const []),
+                        isReady: isReadyLive ||
+                            _latestFrame?.status == ScanPipelineStatus.ready,
+                        progress: _stableProgress,
                       ),
-                    if (_showDebugOverlay && _latestFrame != null)
+                    ),
+                    if (_showDebugOverlay &&
+                        (_latestFrame != null || _liveResult != null))
                       Positioned(
                         left: 12,
                         top: 12,
                         right: 12,
-                        child: _DebugInfoCard(result: _latestFrame!),
+                        child: _DebugInfoCard(
+                          result: _latestFrame,
+                          live: _liveResult,
+                        ),
                       ),
                   ],
                 ),
               ),
-
-              // Bottom Status & Controls Bar
               Container(
                 color: Colors.grey.shade900,
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -607,19 +735,36 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
                       const SizedBox(height: 10),
                       Row(
                         children: [
+                          if (_cameraReady) ...[
+                            Expanded(
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(48),
+                                ),
+                                onPressed: _isCapturingPhoto
+                                    ? null
+                                    : () => _captureAndScanFullRes(exam),
+                                icon: const Icon(Icons.camera_alt),
+                                label: const Text('Capture'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
                           Expanded(
                             child: FilledButton.tonalIcon(
                               style: FilledButton.styleFrom(
                                 minimumSize: const Size.fromHeight(48),
                               ),
-                              onPressed: () => _importFromGallery(exam),
+                              onPressed: _isCapturingPhoto
+                                  ? null
+                                  : () => _importFromGallery(exam),
                               icon: const Icon(Icons.photo_library_outlined),
                               label: const Text('Import Photo'),
                             ),
                           ),
-                          const SizedBox(width: 10),
                           if (_latestFrame != null &&
-                              _latestFrame!.warpedGrayBytes != null)
+                              _latestFrame!.warpedGrayBytes != null) ...[
+                            const SizedBox(width: 10),
                             Expanded(
                               child: OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
@@ -634,6 +779,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
                                 label: const Text('Pick Student'),
                               ),
                             ),
+                          ],
                         ],
                       ),
                     ],
@@ -648,19 +794,34 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
   }
 }
 
-class _MarkerOverlayPainter extends CustomPainter {
-  const _MarkerOverlayPainter({
-    required this.markers,
-    required this.allFound,
+LivePreviewDetection _toEngineLiveDetection(OmrLiveFrameResult live) {
+  return LivePreviewDetection(
+    pageFound: live.pageFound,
+    quadNormalized: live.quadNormalized
+        .map((p) => Point2D(p.x, p.y))
+        .toList(growable: false),
+    areaRatio: live.areaRatio,
+    sharpnessVariance: live.sharpnessVariance,
+    isQualityAcceptable: live.isQualityAcceptable,
+    guidance: live.guidance,
+  );
+}
+
+class _PageOutlinePainter extends CustomPainter {
+  const _PageOutlinePainter({
+    required this.quadNormalized,
+    required this.isReady,
+    required this.progress,
   });
 
-  final List<DetectedMarkerOverlay> markers;
-  final bool allFound;
+  final List<LayoutPoint> quadNormalized;
+  final bool isReady;
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
     final guidePaint = Paint()
-      ..color = (allFound ? Colors.greenAccent : Colors.white38)
+      ..color = (isReady ? Colors.greenAccent : Colors.white38)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.0;
 
@@ -679,18 +840,23 @@ class _MarkerOverlayPainter extends CustomPainter {
       guidePaint,
     );
 
-    final markerPaint = Paint()
-      ..color = allFound ? Colors.greenAccent : Colors.amberAccent
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.0;
+    if (quadNormalized.length == 4) {
+      final strokeColor = isReady
+          ? (progress > 0 ? Colors.greenAccent : Colors.lightGreenAccent)
+          : Colors.amberAccent;
+      final fillPaint = Paint()
+        ..color = strokeColor.withValues(alpha: 0.12)
+        ..style = PaintingStyle.fill;
+      final outlinePaint = Paint()
+        ..color = strokeColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0;
 
-    for (final m in markers) {
-      if (m.cornersNormalized.length != 4) continue;
       final path = Path();
       for (var i = 0; i < 4; i++) {
         final pt = Offset(
-          m.cornersNormalized[i].x * size.width,
-          m.cornersNormalized[i].y * size.height,
+          quadNormalized[i].x * size.width,
+          quadNormalized[i].y * size.height,
         );
         if (i == 0) {
           path.moveTo(pt.dx, pt.dy);
@@ -699,18 +865,30 @@ class _MarkerOverlayPainter extends CustomPainter {
         }
       }
       path.close();
-      canvas.drawPath(path, markerPaint);
+      canvas.drawPath(path, fillPaint);
+      canvas.drawPath(path, outlinePaint);
+
+      for (var i = 0; i < 4; i++) {
+        final pt = Offset(
+          quadNormalized[i].x * size.width,
+          quadNormalized[i].y * size.height,
+        );
+        canvas.drawCircle(pt, 6.0, Paint()..color = strokeColor);
+      }
     }
   }
 
   @override
-  bool shouldRepaint(covariant _MarkerOverlayPainter oldDelegate) =>
-      markers != oldDelegate.markers || allFound != oldDelegate.allFound;
+  bool shouldRepaint(covariant _PageOutlinePainter oldDelegate) =>
+      quadNormalized != oldDelegate.quadNormalized ||
+      isReady != oldDelegate.isReady ||
+      progress != oldDelegate.progress;
 }
 
 class _DebugInfoCard extends StatelessWidget {
-  const _DebugInfoCard({required this.result});
-  final OmrFrameResult result;
+  const _DebugInfoCard({this.result, this.live});
+  final OmrFrameResult? result;
+  final OmrLiveFrameResult? live;
 
   @override
   Widget build(BuildContext context) {
@@ -724,24 +902,39 @@ class _DebugInfoCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Markers: ${result.detectedMarkers.length}/4 | '
-            'Area: ${(result.sheetAreaRatio * 100).toStringAsFixed(1)}% | '
-            'BlurVar: ${result.blurVariance.toStringAsFixed(1)} | '
-            'Glare: ${(result.glareRatio * 100).toStringAsFixed(1)}% | '
-            '${result.processingMs}ms',
-            style: const TextStyle(color: Colors.lightGreenAccent, fontSize: 11.5),
-          ),
-          if (result.codePayload != null)
+          if (live != null)
             Text(
-              'Code: ${result.codePayload!.encode()}',
-              style: const TextStyle(color: Colors.white, fontSize: 11.5),
+              'Live Y-plane: ${live!.pageFound ? "Found" : "Searching"} | '
+              'Area: ${(live!.areaRatio * 100).toStringAsFixed(1)}% | '
+              'Sharp: ${live!.sharpnessVariance.toStringAsFixed(1)} | '
+              '${live!.elapsedMs}ms',
+              style: const TextStyle(color: Colors.cyanAccent, fontSize: 11.5),
             ),
-          if (result.questions.isNotEmpty)
+          if (result != null) ...[
             Text(
-              'Sample Q1-Q5: ${result.questions.take(5).map((q) => "Q${q.questionNumber}:${q.detectedOptions.map((o) => SheetLayout.optionLabels[o]).join('+')}(${q.flag.dbValue})").join('  ')}',
-              style: const TextStyle(color: Colors.white70, fontSize: 11),
+              'Full Scan (${result!.status.name}): '
+              'Area ${(result!.sheetAreaRatio * 100).toStringAsFixed(1)}% | '
+              'Bubble ${result!.sourceBubblePx.toStringAsFixed(1)}px | '
+              'LineErr ${result!.maxRuleLineOffsetPx.toStringAsFixed(2)}px | '
+              'Blur ${result!.blurVariance.toStringAsFixed(1)} | '
+              'Quality ${(result!.sheetQuality * 100).toStringAsFixed(0)}% | '
+              '${result!.processingMs}ms',
+              style: const TextStyle(
+                color: Colors.lightGreenAccent,
+                fontSize: 11.5,
+              ),
             ),
+            if (result!.codePayload != null)
+              Text(
+                'Code: ${result!.codePayload!.encode()}',
+                style: const TextStyle(color: Colors.white, fontSize: 11.5),
+              ),
+            if (result!.questions.isNotEmpty)
+              Text(
+                'Q1-Q5: ${result!.questions.take(5).map((q) => "Q${q.questionNumber}:${q.detectedOptions.map((o) => SheetLayout.optionLabels[o]).join('+')}(${q.omrStatus.name})").join('  ')}',
+                style: const TextStyle(color: Colors.white70, fontSize: 11),
+              ),
+          ],
         ],
       ),
     );

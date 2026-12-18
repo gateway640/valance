@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:opencv_dart/opencv_dart.dart' as cv;
 import 'package:printing/printing.dart';
 
 import '../../../app/providers.dart';
@@ -13,9 +14,8 @@ import '../../sheets/domain/sheet_pdf_generator.dart';
 import '../domain/scan_pipeline_models.dart';
 import 'scanner_controller.dart';
 
-/// Phase 1 Proof Screen: generate a sample OMR PDF and run real OpenCV
-/// ArUco detection, perspective warp, QR/Code128 decode, and bubble scoring
-/// with live visual inspection & debug overlay.
+/// Proof screen: generate a sample OMR PDF and run the full Stages 1–9
+/// OpenCV + pure-Dart pipeline with diagnostics & overlay inspection.
 class ScannerProofScreen extends ConsumerStatefulWidget {
   const ScannerProofScreen({super.key});
 
@@ -24,9 +24,9 @@ class ScannerProofScreen extends ConsumerStatefulWidget {
 }
 
 class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
-  int _questionCount = 50;
+  int _questionCount = 160;
   int _optionCount = 4;
-  final int _setCount = 4;
+  final int _setCount = 0;
   SheetCodeType _codeType = SheetCodeType.qr;
   bool _busy = false;
   OmrFrameResult? _result;
@@ -49,13 +49,13 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
         layout: layout,
         exam: SheetExamRenderData(
           examCode: 'PR00F1',
-          examName: 'Phase 1 OMR Proof',
+          examName: 'OMR Pipeline Proof',
           examType: 'Calibration',
           subject: 'CV Verification',
           examDate: DateTime.now(),
           maxMarksHundredths: _questionCount * 100,
-          collegeName: 'Valance Engineering College',
-          collegeAddress: 'Print at 100% Scale',
+          collegeName: AppConstants.collegeName,
+          collegeAddress: AppConstants.collegeLocation,
         ),
         students: const [
           SheetStudentRenderData(
@@ -72,7 +72,7 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
       );
       await Printing.sharePdf(
         bytes: pdfBytes,
-        filename: 'valance_phase1_proof_sheet.pdf',
+        filename: 'valance_omr_proof_sheet.pdf',
       );
     } catch (e) {
       setState(() => _error = e.toString());
@@ -101,13 +101,13 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
           layout: layout,
           exam: SheetExamRenderData(
             examCode: 'PR00F1',
-            examName: 'Phase 1 OMR Proof',
+            examName: 'OMR Pipeline Proof',
             examType: 'Calibration',
             subject: 'CV Verification',
             examDate: DateTime.now(),
             maxMarksHundredths: _questionCount * 100,
-            collegeName: 'Valance Engineering College',
-            collegeAddress: 'Print at 100% Scale',
+            collegeName: AppConstants.collegeName,
+            collegeAddress: AppConstants.collegeLocation,
           ),
           students: const [
             SheetStudentRenderData(
@@ -129,7 +129,7 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
           break;
         }
         if (png == null) throw StateError('Failed to rasterize PDF');
-        imageBytes = png;
+        imageBytes = _paintSampleMarksOnRaster(png, layout);
       } else {
         final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
         if (picked == null) {
@@ -159,7 +159,48 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
     }
   }
 
+  /// Paints dark filled sample bubbles on Q1..Q_N (plus a multi-mark and a
+  /// blank) onto the rasterized PDF so the self-test exercises Stage 7–9.
+  Uint8List _paintSampleMarksOnRaster(Uint8List pngBytes, SheetLayout layout) {
+    final mat = cv.imdecode(pngBytes, cv.IMREAD_COLOR);
+    if (mat.isEmpty) return pngBytes;
+    try {
+      final sx = mat.cols / SheetLayout.pageWidthMm;
+      final sy = mat.rows / SheetLayout.pageHeightMm;
+      final rows = layout.questionsForPage(1);
+      for (var i = 0; i < rows.length; i++) {
+        final row = rows[i];
+        if (i == 4) continue; // leave Q5 blank
+        final optIdx = i % row.bubbles.length;
+        final b = row.bubbles[optIdx];
+        final r = (b.radiusMm * ((sx + sy) * 0.5) * 0.92).round();
+        cv.circle(
+          mat,
+          cv.Point((b.centerMm.x * sx).round(), (b.centerMm.y * sy).round()),
+          r,
+          cv.Scalar(45, 45, 45),
+          thickness: -1,
+        );
+        if (i == 9 && row.bubbles.length > 1) {
+          final b2 = row.bubbles[(optIdx + 1) % row.bubbles.length];
+          cv.circle(
+            mat,
+            cv.Point((b2.centerMm.x * sx).round(), (b2.centerMm.y * sy).round()),
+            r,
+            cv.Scalar(45, 45, 45),
+            thickness: -1,
+          );
+        }
+      }
+      final (ok, encoded) = cv.imencode('.png', mat);
+      return ok ? encoded : pngBytes;
+    } finally {
+      mat.dispose();
+    }
+  }
+
   static const _questionPresets = <({String label, int questions})>[
+    (label: 'EAPCET (160)', questions: 160),
     (label: '50 Q', questions: 50),
     (label: '60 Q', questions: 60),
     (label: 'JEE Advanced (54)', questions: 54),
@@ -168,7 +209,6 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
     (label: '100 Q', questions: 100),
     (label: '120 Q', questions: 120),
     (label: '150 Q', questions: 150),
-    (label: 'EAPCET (160)', questions: 160),
     (label: 'NEET (180)', questions: 180),
     (label: '200 Q', questions: 200),
   ];
@@ -176,6 +216,9 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final previewPng =
+        _result?.alignedOverlayPngBytes ?? _result?.warpedPngBytes;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Sheet & Scanner Proof')),
       body: ListView(
@@ -210,7 +253,21 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
                       Expanded(child: Text('Questions: $_questionCount')),
                       DropdownButton<int>(
                         value: _questionCount,
-                        items: [10, 25, 50, 54, 60, 75, 90, 100, 120, 150, 160, 180, 200]
+                        items: [
+                          10,
+                          25,
+                          50,
+                          54,
+                          60,
+                          75,
+                          90,
+                          100,
+                          120,
+                          150,
+                          160,
+                          180,
+                          200
+                        ]
                             .map((q) =>
                                 DropdownMenuItem(value: q, child: Text('$q')))
                             .toList(),
@@ -235,7 +292,8 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
                   const SizedBox(height: 8),
                   SegmentedButton<SheetCodeType>(
                     segments: const [
-                      ButtonSegment(value: SheetCodeType.qr, label: Text('QR Code')),
+                      ButtonSegment(
+                          value: SheetCodeType.qr, label: Text('QR Code')),
                       ButtonSegment(
                           value: SheetCodeType.code128, label: Text('Code 128')),
                     ],
@@ -265,7 +323,7 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
                             ? null
                             : () => _testPhotoScan(fromRasterSample: true),
                         icon: const Icon(Icons.auto_awesome_outlined),
-                        label: const Text('Self-Test Blank Sheet'),
+                        label: const Text('Self-Test Sample Sheet'),
                       ),
                     ],
                   ),
@@ -283,7 +341,8 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
               color: cs.errorContainer,
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: Text(_error!, style: TextStyle(color: cs.onErrorContainer)),
+                child:
+                    Text(_error!, style: TextStyle(color: cs.onErrorContainer)),
               ),
             ),
           if (_result != null) ...[
@@ -303,24 +362,27 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Status: ${_result!.status.name} | Markers: ${_result!.detectedMarkers.length}/4 | '
+                      'Status: ${_result!.status.name} | '
                       'Area: ${(_result!.sheetAreaRatio * 100).toStringAsFixed(1)}% | '
+                      'LineErr: ${_result!.maxRuleLineOffsetPx.toStringAsFixed(2)} px | '
                       'BlurVar: ${_result!.blurVariance.toStringAsFixed(1)} | '
-                      'Glare: ${(_result!.glareRatio * 100).toStringAsFixed(1)}% | '
+                      'Quality (μ1-μ0): ${(_result!.sheetQuality * 100).toStringAsFixed(0)}% | '
                       'Time: ${_result!.processingMs} ms',
+                    ),
+                    Text(
+                      '2-Means Thresholds: μ0=${(_result!.mu0 * 100).toStringAsFixed(1)}%  '
+                      'μ1=${(_result!.mu1 * 100).toStringAsFixed(1)}%  '
+                      'emptyT=${(_result!.emptyThreshold * 100).toStringAsFixed(1)}%  '
+                      'filledT=${(_result!.filledThreshold * 100).toStringAsFixed(1)}%',
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
                     if (_result!.codePayload != null)
                       Text('Decoded Code: ${_result!.codePayload!.encode()}'),
-                    if (_result!.setClassification != null)
-                      Text(
-                        'Set Read: ${_result!.setClassification!.status.name} '
-                        '(${_result!.setClassification!.fillScores.map((s) => (s * 100).toStringAsFixed(0)).join("%, ")}%)',
-                      ),
-                    if (_result!.warpedPngBytes != null) ...[
+                    if (previewPng != null) ...[
                       const SizedBox(height: 12),
-                      const Text(
-                        'Warped 1654×2339 Output:',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                      Text(
+                        'Aligned ${_result!.warpedWidth}×${_result!.warpedHeight} Overlay:',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 6),
                       Container(
@@ -329,7 +391,7 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
                           border: Border.all(color: cs.outlineVariant),
                         ),
                         child: Image.memory(
-                          _result!.warpedPngBytes!,
+                          previewPng,
                           fit: BoxFit.contain,
                         ),
                       ),
@@ -337,7 +399,7 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
                     if (_result!.questions.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       const Text(
-                        'Bubble Fill Scores:',
+                        'Bubble Disc Coverages (0%=empty, 100%=filled):',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 6),
@@ -356,7 +418,7 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
                         return Padding(
                           padding: const EdgeInsets.symmetric(vertical: 2),
                           child: Text(
-                            'Q${q.questionNumber.toString().padLeft(2, "0")}: [$ansStr] (${q.status.name}) — $scoresStr',
+                            'Q${q.questionNumber.toString().padLeft(2, "0")}: [$ansStr] (${q.omrStatus.name}) — $scoresStr',
                             style: TextStyle(
                               fontSize: 12,
                               color: q.flag == AnswerFlag.none

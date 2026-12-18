@@ -97,6 +97,7 @@ class ScannerController extends Notifier<AsyncValue<void>> {
     required Exam exam,
     required OmrFrameResult frameResult,
     required Uint8List pngBytes,
+    Uint8List? originalPhotoBytes,
     int? explicitExamStudentId,
     int? explicitPage,
     bool replaceExisting = true,
@@ -105,6 +106,7 @@ class ScannerController extends Notifier<AsyncValue<void>> {
           exam: exam,
           frameResult: frameResult,
           pngBytes: pngBytes,
+          originalPhotoBytes: originalPhotoBytes,
           explicitExamStudentId: explicitExamStudentId,
           explicitPage: explicitPage,
           replaceExisting: replaceExisting,
@@ -150,12 +152,14 @@ class ScannerController extends Notifier<AsyncValue<void>> {
     required int scanId,
     required int answerId,
     required List<int> finalOptions,
+    String? resolvedStatus,
   }) {
     return ref.read(scanRepositoryProvider).updateAnswerFinalOptions(
           exam: exam,
           scanId: scanId,
           answerId: answerId,
           finalOptions: finalOptions,
+          resolvedStatus: resolvedStatus,
         );
   }
 

@@ -71,6 +71,7 @@ class BackupService {
     }
     for (final sc in await db.select(db.scans).get()) {
       await addReferencedFile(sc.imagePath, 'scans');
+      await addReferencedFile(sc.originalImagePath, 'scans_orig');
     }
 
     final manifest = jsonEncode({
@@ -174,10 +175,20 @@ class BackupService {
         for (final sc in await reopened.select(reopened.scans).get()) {
           final rel = oldToRel[sc.imagePath];
           final next = rel != null ? relToNewAbs[rel] : null;
-          if (next != null) {
+          final origRel = sc.originalImagePath != null
+              ? oldToRel[sc.originalImagePath!]
+              : null;
+          final nextOrig = origRel != null ? relToNewAbs[origRel] : null;
+          if (next != null || nextOrig != null) {
             await (reopened.update(reopened.scans)
                   ..where((t) => t.id.equals(sc.id)))
-                .write(ScansCompanion(imagePath: Value(next)));
+                .write(
+              ScansCompanion(
+                imagePath: next != null ? Value(next) : const Value.absent(),
+                originalImagePath:
+                    nextOrig != null ? Value(nextOrig) : const Value.absent(),
+              ),
+            );
           }
         }
       },

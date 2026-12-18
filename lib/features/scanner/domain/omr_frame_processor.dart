@@ -9,14 +9,15 @@ import '../../../core/layout/sheet_layout.dart';
 import '../../../core/scoring/bubble_classifier.dart';
 import '../../../core/scoring/omr_thresholds.dart';
 import '../../../core/utils/code_codec.dart';
+import '../../../omr/template/sheet_template.dart';
 import 'omr_cv_types.dart';
 import 'omr_cv_worker.dart';
 import 'scan_pipeline_models.dart';
 
 export 'omr_cv_types.dart';
 
-/// High-level OMR frame processor combining OpenCV perspective warp & bubble scoring
-/// with ZXing QR / Code 128 barcode decoding.
+/// High-level OMR frame processor combining the pure-Dart + OpenCV `lib/omr/`
+/// pipeline with ZXing QR / Code 128 barcode decoding.
 class OmrFrameProcessor {
   OmrFrameProcessor({OmrCvWorker? cvWorker})
       : _cvWorker = cvWorker ?? OmrCvWorker();
@@ -27,6 +28,20 @@ class OmrFrameProcessor {
     await _cvWorker.ensureStarted();
   }
 
+  /// Stage 0 lightweight Y-plane page border detection for live preview.
+  Future<OmrLiveFrameResult> detectLiveFrame(
+    OmrCameraFrameInput frame, {
+    required SheetLayout layout,
+    OmrThresholds thresholds = const OmrThresholds(),
+  }) {
+    return _cvWorker.detectLiveFrame(
+      frame: frame,
+      layout: layout,
+      thresholds: thresholds,
+    );
+  }
+
+  /// Full-resolution Stages 1–9 OMR processing + QR / Code 128 decoding.
   Future<OmrFrameResult> processEncodedImage(
     Uint8List imageBytes, {
     required SheetLayout layout,
@@ -83,28 +98,55 @@ class OmrFrameProcessor {
         status: cvRes.status,
         instruction: cvRes.instruction,
         detectedMarkers: cvRes.detectedMarkers,
+        detectedQuadNormalized: cvRes.detectedQuadNormalized,
         blurVariance: cvRes.blurVariance,
         glareRatio: cvRes.glareRatio,
         sheetAreaRatio: cvRes.sheetAreaRatio,
+        sourceBubblePx: cvRes.sourceBubblePx,
+        maxRuleLineOffsetPx: cvRes.maxRuleLineOffsetPx,
+        sheetQuality: cvRes.sheetQuality,
+        mu0: cvRes.mu0,
+        mu1: cvRes.mu1,
+        emptyThreshold: cvRes.emptyThreshold,
+        filledThreshold: cvRes.filledThreshold,
+        rotated180: cvRes.rotated180,
+        warpedWidth: cvRes.warpedWidth,
+        warpedHeight: cvRes.warpedHeight,
         processingMs: totalSw.elapsedMilliseconds,
       );
     }
 
     final warpedGray = cvRes.warpedGrayBytes!;
-    final barcode = await _decodeSheetBarcode(warpedGray, layout);
+    final template = SheetTemplate.fromSheetLayout(layout, scale: 2.5);
+    final w = cvRes.warpedWidth > 0 ? cvRes.warpedWidth : template.warpedWidth;
+    final h = cvRes.warpedHeight > 0 ? cvRes.warpedHeight : template.warpedHeight;
+
+    final barcode = await _decodeSheetBarcode(warpedGray, w, h, template, layout);
     if (barcode == null || !barcode.isValid) {
       return OmrFrameResult(
         status: ScanPipelineStatus.codeNotFound,
         instruction: 'Could not read sheet code — hold steady or pick student',
         detectedMarkers: cvRes.detectedMarkers,
+        detectedQuadNormalized: cvRes.detectedQuadNormalized,
         blurVariance: cvRes.blurVariance,
         glareRatio: cvRes.glareRatio,
         sheetAreaRatio: cvRes.sheetAreaRatio,
+        sourceBubblePx: cvRes.sourceBubblePx,
+        maxRuleLineOffsetPx: cvRes.maxRuleLineOffsetPx,
+        sheetQuality: cvRes.sheetQuality,
+        mu0: cvRes.mu0,
+        mu1: cvRes.mu1,
+        emptyThreshold: cvRes.emptyThreshold,
+        filledThreshold: cvRes.filledThreshold,
+        rotated180: cvRes.rotated180,
+        warpedWidth: w,
+        warpedHeight: h,
         processingMs: totalSw.elapsedMilliseconds,
         setClassification: cvRes.setClassification,
         questions: cvRes.questions,
         warpedGrayBytes: warpedGray,
         warpedPngBytes: cvRes.warpedPngBytes,
+        alignedOverlayPngBytes: cvRes.alignedOverlayPngBytes,
       );
     }
 
@@ -114,15 +156,27 @@ class OmrFrameProcessor {
         status: ScanPipelineStatus.codeNotFound,
         instruction: 'Unrecognized code "${barcode.text}"',
         detectedMarkers: cvRes.detectedMarkers,
+        detectedQuadNormalized: cvRes.detectedQuadNormalized,
         blurVariance: cvRes.blurVariance,
         glareRatio: cvRes.glareRatio,
         sheetAreaRatio: cvRes.sheetAreaRatio,
+        sourceBubblePx: cvRes.sourceBubblePx,
+        maxRuleLineOffsetPx: cvRes.maxRuleLineOffsetPx,
+        sheetQuality: cvRes.sheetQuality,
+        mu0: cvRes.mu0,
+        mu1: cvRes.mu1,
+        emptyThreshold: cvRes.emptyThreshold,
+        filledThreshold: cvRes.filledThreshold,
+        rotated180: cvRes.rotated180,
+        warpedWidth: w,
+        warpedHeight: h,
         processingMs: totalSw.elapsedMilliseconds,
         rawBarcodeText: barcode.text,
         setClassification: cvRes.setClassification,
         questions: cvRes.questions,
         warpedGrayBytes: warpedGray,
         warpedPngBytes: cvRes.warpedPngBytes,
+        alignedOverlayPngBytes: cvRes.alignedOverlayPngBytes,
       );
     }
 
@@ -134,9 +188,20 @@ class OmrFrameProcessor {
         instruction:
             'Wrong exam sheet (${parsed.examCode}, expected ${expectedExamCode.toUpperCase()})',
         detectedMarkers: cvRes.detectedMarkers,
+        detectedQuadNormalized: cvRes.detectedQuadNormalized,
         blurVariance: cvRes.blurVariance,
         glareRatio: cvRes.glareRatio,
         sheetAreaRatio: cvRes.sheetAreaRatio,
+        sourceBubblePx: cvRes.sourceBubblePx,
+        maxRuleLineOffsetPx: cvRes.maxRuleLineOffsetPx,
+        sheetQuality: cvRes.sheetQuality,
+        mu0: cvRes.mu0,
+        mu1: cvRes.mu1,
+        emptyThreshold: cvRes.emptyThreshold,
+        filledThreshold: cvRes.filledThreshold,
+        rotated180: cvRes.rotated180,
+        warpedWidth: w,
+        warpedHeight: h,
         processingMs: totalSw.elapsedMilliseconds,
         codePayload: parsed,
         rawBarcodeText: barcode.text,
@@ -153,9 +218,20 @@ class OmrFrameProcessor {
       status: ScanPipelineStatus.ready,
       instruction: 'Sheet ready (${parsed.studentCode} · P${parsed.page})',
       detectedMarkers: cvRes.detectedMarkers,
+      detectedQuadNormalized: cvRes.detectedQuadNormalized,
       blurVariance: cvRes.blurVariance,
       glareRatio: cvRes.glareRatio,
       sheetAreaRatio: cvRes.sheetAreaRatio,
+      sourceBubblePx: cvRes.sourceBubblePx,
+      maxRuleLineOffsetPx: cvRes.maxRuleLineOffsetPx,
+      sheetQuality: cvRes.sheetQuality,
+      mu0: cvRes.mu0,
+      mu1: cvRes.mu1,
+      emptyThreshold: cvRes.emptyThreshold,
+      filledThreshold: cvRes.filledThreshold,
+      rotated180: cvRes.rotated180,
+      warpedWidth: w,
+      warpedHeight: h,
       processingMs: totalSw.elapsedMilliseconds,
       codePayload: parsed,
       rawBarcodeText: barcode.text,
@@ -163,6 +239,7 @@ class OmrFrameProcessor {
       questions: mappedQuestions,
       warpedGrayBytes: warpedGray,
       warpedPngBytes: cvRes.warpedPngBytes,
+      alignedOverlayPngBytes: cvRes.alignedOverlayPngBytes,
     );
   }
 
@@ -183,6 +260,8 @@ class OmrFrameProcessor {
           detectedOptions: src.detectedOptions,
           status: src.status,
           flag: src.flag,
+          omrStatus: src.omrStatus,
+          confidence: src.confidence,
         ),
       );
     }
@@ -191,19 +270,19 @@ class OmrFrameProcessor {
 
   static Future<Barcode?> _decodeSheetBarcode(
     Uint8List warpedGray,
+    int w,
+    int h,
+    SheetTemplate template,
     SheetLayout layout,
   ) async {
-    const w = SheetLayout.warpedWidthPx;
-    const h = SheetLayout.warpedHeightPx;
+    final s = template.scale;
+    final codeRect = template.codeRect.scaled(s);
+    final padPx = 36.0 * s;
 
-    final codeRect = layout.codeRectMm;
-    const padMm = 12.0;
-    final leftPx = layout.mmToWarpedPxX(codeRect.left - padMm).clamp(0.0, w - 1.0);
-    final topPx = layout.mmToWarpedPxY(codeRect.top - padMm).clamp(0.0, h - 1.0);
-    final rightPx =
-        layout.mmToWarpedPxX(codeRect.right + padMm).clamp(leftPx + 1.0, w.toDouble());
-    final botPx =
-        layout.mmToWarpedPxY(codeRect.bottom + padMm).clamp(topPx + 1.0, h.toDouble());
+    final leftPx = (codeRect.left - padPx).clamp(0.0, w - 1.0);
+    final topPx = (codeRect.top - padPx).clamp(0.0, h - 1.0);
+    final rightPx = (codeRect.right + padPx).clamp(leftPx + 1.0, w.toDouble());
+    final botPx = (codeRect.bottom + padPx).clamp(topPx + 1.0, h.toDouble());
 
     final cropRect = Rect.fromLTRB(leftPx, topPx, rightPx, botPx);
 
@@ -244,21 +323,25 @@ class OmrFrameProcessor {
         tryDenoise: true,
       ),
     );
+    final headerBandH = (template.verificationRuleLinesY.isNotEmpty
+            ? template.verificationRuleLinesY.first + 40.0
+            : 250.0) *
+        s;
     return fallbackReader.readPixels(
       PixelBuffer(
         warpedGray,
         width: w,
         height: h,
         layout: PixelLayout.luminance,
-        crop: Rect.fromLTWH(0, 0, w.toDouble(), layout.mmToWarpedPxY(85.0)),
+        crop: Rect.fromLTWH(0, 0, w.toDouble(), headerBandH.clamp(100.0, h.toDouble())),
       ),
     );
   }
 
   Future<Uint8List> encodeGrayToPng(
     Uint8List grayBytes, {
-    int width = SheetLayout.warpedWidthPx,
-    int height = SheetLayout.warpedHeightPx,
+    required int width,
+    required int height,
   }) {
     return _cvWorker.encodeGrayToPng(grayBytes, width: width, height: height);
   }

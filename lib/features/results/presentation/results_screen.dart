@@ -345,12 +345,28 @@ class ResultsScreen extends ConsumerWidget {
                                     subtitle: Text(
                                       'C: ${rr.result.correct + rr.result.cancelled}  •  W: ${rr.result.wrong}  •  B: ${rr.result.blank}',
                                     ),
-                                    trailing: Text(
-                                      '$scoreStr / $maxS',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 16,
-                                      ),
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '$scoreStr / $maxS',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        IconButton(
+                                          tooltip: 'View OMR Sheet with Answers',
+                                          icon: const Icon(
+                                            Icons.fact_check_outlined,
+                                            size: 22,
+                                          ),
+                                          onPressed: () => context.push(
+                                            '/sheet-viewer/${rr.examStudent.id}',
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 );

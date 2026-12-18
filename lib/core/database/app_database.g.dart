@@ -3609,6 +3609,30 @@ class $ScansTable extends Scans with TableInfo<$ScansTable, Scan> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _originalImagePathMeta = const VerificationMeta(
+    'originalImagePath',
+  );
+  @override
+  late final GeneratedColumn<String> originalImagePath =
+      GeneratedColumn<String>(
+        'original_image_path',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _sheetQualityMeta = const VerificationMeta(
+    'sheetQuality',
+  );
+  @override
+  late final GeneratedColumn<double> sheetQuality = GeneratedColumn<double>(
+    'sheet_quality',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0.0),
+  );
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
   late final GeneratedColumn<String> status = GeneratedColumn<String>(
@@ -3638,6 +3662,8 @@ class $ScansTable extends Scans with TableInfo<$ScansTable, Scan> {
     page,
     setLabel,
     imagePath,
+    originalImagePath,
+    sheetQuality,
     status,
     scannedAt,
   ];
@@ -3695,6 +3721,24 @@ class $ScansTable extends Scans with TableInfo<$ScansTable, Scan> {
     } else if (isInserting) {
       context.missing(_imagePathMeta);
     }
+    if (data.containsKey('original_image_path')) {
+      context.handle(
+        _originalImagePathMeta,
+        originalImagePath.isAcceptableOrUnknown(
+          data['original_image_path']!,
+          _originalImagePathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('sheet_quality')) {
+      context.handle(
+        _sheetQualityMeta,
+        sheetQuality.isAcceptableOrUnknown(
+          data['sheet_quality']!,
+          _sheetQualityMeta,
+        ),
+      );
+    }
     if (data.containsKey('status')) {
       context.handle(
         _statusMeta,
@@ -3742,6 +3786,14 @@ class $ScansTable extends Scans with TableInfo<$ScansTable, Scan> {
         DriftSqlType.string,
         data['${effectivePrefix}image_path'],
       )!,
+      originalImagePath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}original_image_path'],
+      ),
+      sheetQuality: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}sheet_quality'],
+      )!,
       status: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}status'],
@@ -3765,7 +3817,15 @@ class Scan extends DataClass implements Insertable<Scan> {
   final int? examStudentId;
   final int page;
   final String? setLabel;
+
+  /// Path to the aligned/warped sheet PNG (stored in app-private storage).
   final String imagePath;
+
+  /// Optional path to the original captured photo before warping.
+  final String? originalImagePath;
+
+  /// Per-sheet 2-means separation (`mu1 - mu0`).
+  final double sheetQuality;
 
   /// 'ok' | 'flagged' | 'incomplete'
   final String status;
@@ -3777,6 +3837,8 @@ class Scan extends DataClass implements Insertable<Scan> {
     required this.page,
     this.setLabel,
     required this.imagePath,
+    this.originalImagePath,
+    required this.sheetQuality,
     required this.status,
     required this.scannedAt,
   });
@@ -3793,6 +3855,10 @@ class Scan extends DataClass implements Insertable<Scan> {
       map['set_label'] = Variable<String>(setLabel);
     }
     map['image_path'] = Variable<String>(imagePath);
+    if (!nullToAbsent || originalImagePath != null) {
+      map['original_image_path'] = Variable<String>(originalImagePath);
+    }
+    map['sheet_quality'] = Variable<double>(sheetQuality);
     map['status'] = Variable<String>(status);
     map['scanned_at'] = Variable<DateTime>(scannedAt);
     return map;
@@ -3810,6 +3876,10 @@ class Scan extends DataClass implements Insertable<Scan> {
           ? const Value.absent()
           : Value(setLabel),
       imagePath: Value(imagePath),
+      originalImagePath: originalImagePath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(originalImagePath),
+      sheetQuality: Value(sheetQuality),
       status: Value(status),
       scannedAt: Value(scannedAt),
     );
@@ -3827,6 +3897,10 @@ class Scan extends DataClass implements Insertable<Scan> {
       page: serializer.fromJson<int>(json['page']),
       setLabel: serializer.fromJson<String?>(json['setLabel']),
       imagePath: serializer.fromJson<String>(json['imagePath']),
+      originalImagePath: serializer.fromJson<String?>(
+        json['originalImagePath'],
+      ),
+      sheetQuality: serializer.fromJson<double>(json['sheetQuality']),
       status: serializer.fromJson<String>(json['status']),
       scannedAt: serializer.fromJson<DateTime>(json['scannedAt']),
     );
@@ -3841,6 +3915,8 @@ class Scan extends DataClass implements Insertable<Scan> {
       'page': serializer.toJson<int>(page),
       'setLabel': serializer.toJson<String?>(setLabel),
       'imagePath': serializer.toJson<String>(imagePath),
+      'originalImagePath': serializer.toJson<String?>(originalImagePath),
+      'sheetQuality': serializer.toJson<double>(sheetQuality),
       'status': serializer.toJson<String>(status),
       'scannedAt': serializer.toJson<DateTime>(scannedAt),
     };
@@ -3853,6 +3929,8 @@ class Scan extends DataClass implements Insertable<Scan> {
     int? page,
     Value<String?> setLabel = const Value.absent(),
     String? imagePath,
+    Value<String?> originalImagePath = const Value.absent(),
+    double? sheetQuality,
     String? status,
     DateTime? scannedAt,
   }) => Scan(
@@ -3864,6 +3942,10 @@ class Scan extends DataClass implements Insertable<Scan> {
     page: page ?? this.page,
     setLabel: setLabel.present ? setLabel.value : this.setLabel,
     imagePath: imagePath ?? this.imagePath,
+    originalImagePath: originalImagePath.present
+        ? originalImagePath.value
+        : this.originalImagePath,
+    sheetQuality: sheetQuality ?? this.sheetQuality,
     status: status ?? this.status,
     scannedAt: scannedAt ?? this.scannedAt,
   );
@@ -3877,6 +3959,12 @@ class Scan extends DataClass implements Insertable<Scan> {
       page: data.page.present ? data.page.value : this.page,
       setLabel: data.setLabel.present ? data.setLabel.value : this.setLabel,
       imagePath: data.imagePath.present ? data.imagePath.value : this.imagePath,
+      originalImagePath: data.originalImagePath.present
+          ? data.originalImagePath.value
+          : this.originalImagePath,
+      sheetQuality: data.sheetQuality.present
+          ? data.sheetQuality.value
+          : this.sheetQuality,
       status: data.status.present ? data.status.value : this.status,
       scannedAt: data.scannedAt.present ? data.scannedAt.value : this.scannedAt,
     );
@@ -3891,6 +3979,8 @@ class Scan extends DataClass implements Insertable<Scan> {
           ..write('page: $page, ')
           ..write('setLabel: $setLabel, ')
           ..write('imagePath: $imagePath, ')
+          ..write('originalImagePath: $originalImagePath, ')
+          ..write('sheetQuality: $sheetQuality, ')
           ..write('status: $status, ')
           ..write('scannedAt: $scannedAt')
           ..write(')'))
@@ -3905,6 +3995,8 @@ class Scan extends DataClass implements Insertable<Scan> {
     page,
     setLabel,
     imagePath,
+    originalImagePath,
+    sheetQuality,
     status,
     scannedAt,
   );
@@ -3918,6 +4010,8 @@ class Scan extends DataClass implements Insertable<Scan> {
           other.page == this.page &&
           other.setLabel == this.setLabel &&
           other.imagePath == this.imagePath &&
+          other.originalImagePath == this.originalImagePath &&
+          other.sheetQuality == this.sheetQuality &&
           other.status == this.status &&
           other.scannedAt == this.scannedAt);
 }
@@ -3929,6 +4023,8 @@ class ScansCompanion extends UpdateCompanion<Scan> {
   final Value<int> page;
   final Value<String?> setLabel;
   final Value<String> imagePath;
+  final Value<String?> originalImagePath;
+  final Value<double> sheetQuality;
   final Value<String> status;
   final Value<DateTime> scannedAt;
   const ScansCompanion({
@@ -3938,6 +4034,8 @@ class ScansCompanion extends UpdateCompanion<Scan> {
     this.page = const Value.absent(),
     this.setLabel = const Value.absent(),
     this.imagePath = const Value.absent(),
+    this.originalImagePath = const Value.absent(),
+    this.sheetQuality = const Value.absent(),
     this.status = const Value.absent(),
     this.scannedAt = const Value.absent(),
   });
@@ -3948,6 +4046,8 @@ class ScansCompanion extends UpdateCompanion<Scan> {
     required int page,
     this.setLabel = const Value.absent(),
     required String imagePath,
+    this.originalImagePath = const Value.absent(),
+    this.sheetQuality = const Value.absent(),
     required String status,
     this.scannedAt = const Value.absent(),
   }) : examId = Value(examId),
@@ -3961,6 +4061,8 @@ class ScansCompanion extends UpdateCompanion<Scan> {
     Expression<int>? page,
     Expression<String>? setLabel,
     Expression<String>? imagePath,
+    Expression<String>? originalImagePath,
+    Expression<double>? sheetQuality,
     Expression<String>? status,
     Expression<DateTime>? scannedAt,
   }) {
@@ -3971,6 +4073,8 @@ class ScansCompanion extends UpdateCompanion<Scan> {
       if (page != null) 'page': page,
       if (setLabel != null) 'set_label': setLabel,
       if (imagePath != null) 'image_path': imagePath,
+      if (originalImagePath != null) 'original_image_path': originalImagePath,
+      if (sheetQuality != null) 'sheet_quality': sheetQuality,
       if (status != null) 'status': status,
       if (scannedAt != null) 'scanned_at': scannedAt,
     });
@@ -3983,6 +4087,8 @@ class ScansCompanion extends UpdateCompanion<Scan> {
     Value<int>? page,
     Value<String?>? setLabel,
     Value<String>? imagePath,
+    Value<String?>? originalImagePath,
+    Value<double>? sheetQuality,
     Value<String>? status,
     Value<DateTime>? scannedAt,
   }) {
@@ -3993,6 +4099,8 @@ class ScansCompanion extends UpdateCompanion<Scan> {
       page: page ?? this.page,
       setLabel: setLabel ?? this.setLabel,
       imagePath: imagePath ?? this.imagePath,
+      originalImagePath: originalImagePath ?? this.originalImagePath,
+      sheetQuality: sheetQuality ?? this.sheetQuality,
       status: status ?? this.status,
       scannedAt: scannedAt ?? this.scannedAt,
     );
@@ -4019,6 +4127,12 @@ class ScansCompanion extends UpdateCompanion<Scan> {
     if (imagePath.present) {
       map['image_path'] = Variable<String>(imagePath.value);
     }
+    if (originalImagePath.present) {
+      map['original_image_path'] = Variable<String>(originalImagePath.value);
+    }
+    if (sheetQuality.present) {
+      map['sheet_quality'] = Variable<double>(sheetQuality.value);
+    }
     if (status.present) {
       map['status'] = Variable<String>(status.value);
     }
@@ -4037,6 +4151,8 @@ class ScansCompanion extends UpdateCompanion<Scan> {
           ..write('page: $page, ')
           ..write('setLabel: $setLabel, ')
           ..write('imagePath: $imagePath, ')
+          ..write('originalImagePath: $originalImagePath, ')
+          ..write('sheetQuality: $sheetQuality, ')
           ..write('status: $status, ')
           ..write('scannedAt: $scannedAt')
           ..write(')'))
@@ -4118,6 +4234,43 @@ class $AnswersTable extends Answers with TableInfo<$AnswersTable, Answer> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('blank'),
+  );
+  static const VerificationMeta _confidenceMeta = const VerificationMeta(
+    'confidence',
+  );
+  @override
+  late final GeneratedColumn<double> confidence = GeneratedColumn<double>(
+    'confidence',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1.0),
+  );
+  static const VerificationMeta _reviewedMeta = const VerificationMeta(
+    'reviewed',
+  );
+  @override
+  late final GeneratedColumn<bool> reviewed = GeneratedColumn<bool>(
+    'reviewed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("reviewed" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _flagMeta = const VerificationMeta('flag');
   @override
   late final GeneratedColumn<String> flag = GeneratedColumn<String>(
@@ -4136,6 +4289,9 @@ class $AnswersTable extends Answers with TableInfo<$AnswersTable, Answer> {
     detectedOptions,
     finalOptions,
     fillScores,
+    status,
+    confidence,
+    reviewed,
     flag,
   ];
   @override
@@ -4199,6 +4355,24 @@ class $AnswersTable extends Answers with TableInfo<$AnswersTable, Answer> {
     } else if (isInserting) {
       context.missing(_fillScoresMeta);
     }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('confidence')) {
+      context.handle(
+        _confidenceMeta,
+        confidence.isAcceptableOrUnknown(data['confidence']!, _confidenceMeta),
+      );
+    }
+    if (data.containsKey('reviewed')) {
+      context.handle(
+        _reviewedMeta,
+        reviewed.isAcceptableOrUnknown(data['reviewed']!, _reviewedMeta),
+      );
+    }
     if (data.containsKey('flag')) {
       context.handle(
         _flagMeta,
@@ -4242,6 +4416,18 @@ class $AnswersTable extends Answers with TableInfo<$AnswersTable, Answer> {
         DriftSqlType.string,
         data['${effectivePrefix}fill_scores'],
       )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      confidence: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}confidence'],
+      )!,
+      reviewed: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}reviewed'],
+      )!,
       flag: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}flag'],
@@ -4260,14 +4446,23 @@ class Answer extends DataClass implements Insertable<Answer> {
   final int scanId;
   final int question;
 
-  /// JSON list of zero-based option indices detected by CV.
+  /// JSON list of zero-based option indices detected by CV (`autoMark`).
   final String detectedOptions;
 
-  /// JSON list of zero-based option indices after review/correction.
+  /// JSON list of zero-based option indices after human review (`finalMark`).
   final String finalOptions;
 
-  /// JSON list of double fill scores in [0..1].
+  /// JSON list of disc coverage scores in [0..1] (`coverages`).
   final String fillScores;
+
+  /// 'marked' | 'blank' | 'multiple' | 'ambiguous'
+  final String status;
+
+  /// Decision confidence margin from Stage 9.
+  final double confidence;
+
+  /// Whether a human confirmed or edited this answer during Stage 10 review.
+  final bool reviewed;
 
   /// 'none' | 'multiple' | 'doubtful' | 'manual'
   final String flag;
@@ -4278,6 +4473,9 @@ class Answer extends DataClass implements Insertable<Answer> {
     required this.detectedOptions,
     required this.finalOptions,
     required this.fillScores,
+    required this.status,
+    required this.confidence,
+    required this.reviewed,
     required this.flag,
   });
   @override
@@ -4289,6 +4487,9 @@ class Answer extends DataClass implements Insertable<Answer> {
     map['detected_options'] = Variable<String>(detectedOptions);
     map['final_options'] = Variable<String>(finalOptions);
     map['fill_scores'] = Variable<String>(fillScores);
+    map['status'] = Variable<String>(status);
+    map['confidence'] = Variable<double>(confidence);
+    map['reviewed'] = Variable<bool>(reviewed);
     map['flag'] = Variable<String>(flag);
     return map;
   }
@@ -4301,6 +4502,9 @@ class Answer extends DataClass implements Insertable<Answer> {
       detectedOptions: Value(detectedOptions),
       finalOptions: Value(finalOptions),
       fillScores: Value(fillScores),
+      status: Value(status),
+      confidence: Value(confidence),
+      reviewed: Value(reviewed),
       flag: Value(flag),
     );
   }
@@ -4317,6 +4521,9 @@ class Answer extends DataClass implements Insertable<Answer> {
       detectedOptions: serializer.fromJson<String>(json['detectedOptions']),
       finalOptions: serializer.fromJson<String>(json['finalOptions']),
       fillScores: serializer.fromJson<String>(json['fillScores']),
+      status: serializer.fromJson<String>(json['status']),
+      confidence: serializer.fromJson<double>(json['confidence']),
+      reviewed: serializer.fromJson<bool>(json['reviewed']),
       flag: serializer.fromJson<String>(json['flag']),
     );
   }
@@ -4330,6 +4537,9 @@ class Answer extends DataClass implements Insertable<Answer> {
       'detectedOptions': serializer.toJson<String>(detectedOptions),
       'finalOptions': serializer.toJson<String>(finalOptions),
       'fillScores': serializer.toJson<String>(fillScores),
+      'status': serializer.toJson<String>(status),
+      'confidence': serializer.toJson<double>(confidence),
+      'reviewed': serializer.toJson<bool>(reviewed),
       'flag': serializer.toJson<String>(flag),
     };
   }
@@ -4341,6 +4551,9 @@ class Answer extends DataClass implements Insertable<Answer> {
     String? detectedOptions,
     String? finalOptions,
     String? fillScores,
+    String? status,
+    double? confidence,
+    bool? reviewed,
     String? flag,
   }) => Answer(
     id: id ?? this.id,
@@ -4349,6 +4562,9 @@ class Answer extends DataClass implements Insertable<Answer> {
     detectedOptions: detectedOptions ?? this.detectedOptions,
     finalOptions: finalOptions ?? this.finalOptions,
     fillScores: fillScores ?? this.fillScores,
+    status: status ?? this.status,
+    confidence: confidence ?? this.confidence,
+    reviewed: reviewed ?? this.reviewed,
     flag: flag ?? this.flag,
   );
   Answer copyWithCompanion(AnswersCompanion data) {
@@ -4365,6 +4581,11 @@ class Answer extends DataClass implements Insertable<Answer> {
       fillScores: data.fillScores.present
           ? data.fillScores.value
           : this.fillScores,
+      status: data.status.present ? data.status.value : this.status,
+      confidence: data.confidence.present
+          ? data.confidence.value
+          : this.confidence,
+      reviewed: data.reviewed.present ? data.reviewed.value : this.reviewed,
       flag: data.flag.present ? data.flag.value : this.flag,
     );
   }
@@ -4378,6 +4599,9 @@ class Answer extends DataClass implements Insertable<Answer> {
           ..write('detectedOptions: $detectedOptions, ')
           ..write('finalOptions: $finalOptions, ')
           ..write('fillScores: $fillScores, ')
+          ..write('status: $status, ')
+          ..write('confidence: $confidence, ')
+          ..write('reviewed: $reviewed, ')
           ..write('flag: $flag')
           ..write(')'))
         .toString();
@@ -4391,6 +4615,9 @@ class Answer extends DataClass implements Insertable<Answer> {
     detectedOptions,
     finalOptions,
     fillScores,
+    status,
+    confidence,
+    reviewed,
     flag,
   );
   @override
@@ -4403,6 +4630,9 @@ class Answer extends DataClass implements Insertable<Answer> {
           other.detectedOptions == this.detectedOptions &&
           other.finalOptions == this.finalOptions &&
           other.fillScores == this.fillScores &&
+          other.status == this.status &&
+          other.confidence == this.confidence &&
+          other.reviewed == this.reviewed &&
           other.flag == this.flag);
 }
 
@@ -4413,6 +4643,9 @@ class AnswersCompanion extends UpdateCompanion<Answer> {
   final Value<String> detectedOptions;
   final Value<String> finalOptions;
   final Value<String> fillScores;
+  final Value<String> status;
+  final Value<double> confidence;
+  final Value<bool> reviewed;
   final Value<String> flag;
   const AnswersCompanion({
     this.id = const Value.absent(),
@@ -4421,6 +4654,9 @@ class AnswersCompanion extends UpdateCompanion<Answer> {
     this.detectedOptions = const Value.absent(),
     this.finalOptions = const Value.absent(),
     this.fillScores = const Value.absent(),
+    this.status = const Value.absent(),
+    this.confidence = const Value.absent(),
+    this.reviewed = const Value.absent(),
     this.flag = const Value.absent(),
   });
   AnswersCompanion.insert({
@@ -4430,6 +4666,9 @@ class AnswersCompanion extends UpdateCompanion<Answer> {
     required String detectedOptions,
     required String finalOptions,
     required String fillScores,
+    this.status = const Value.absent(),
+    this.confidence = const Value.absent(),
+    this.reviewed = const Value.absent(),
     this.flag = const Value.absent(),
   }) : scanId = Value(scanId),
        question = Value(question),
@@ -4443,6 +4682,9 @@ class AnswersCompanion extends UpdateCompanion<Answer> {
     Expression<String>? detectedOptions,
     Expression<String>? finalOptions,
     Expression<String>? fillScores,
+    Expression<String>? status,
+    Expression<double>? confidence,
+    Expression<bool>? reviewed,
     Expression<String>? flag,
   }) {
     return RawValuesInsertable({
@@ -4452,6 +4694,9 @@ class AnswersCompanion extends UpdateCompanion<Answer> {
       if (detectedOptions != null) 'detected_options': detectedOptions,
       if (finalOptions != null) 'final_options': finalOptions,
       if (fillScores != null) 'fill_scores': fillScores,
+      if (status != null) 'status': status,
+      if (confidence != null) 'confidence': confidence,
+      if (reviewed != null) 'reviewed': reviewed,
       if (flag != null) 'flag': flag,
     });
   }
@@ -4463,6 +4708,9 @@ class AnswersCompanion extends UpdateCompanion<Answer> {
     Value<String>? detectedOptions,
     Value<String>? finalOptions,
     Value<String>? fillScores,
+    Value<String>? status,
+    Value<double>? confidence,
+    Value<bool>? reviewed,
     Value<String>? flag,
   }) {
     return AnswersCompanion(
@@ -4472,6 +4720,9 @@ class AnswersCompanion extends UpdateCompanion<Answer> {
       detectedOptions: detectedOptions ?? this.detectedOptions,
       finalOptions: finalOptions ?? this.finalOptions,
       fillScores: fillScores ?? this.fillScores,
+      status: status ?? this.status,
+      confidence: confidence ?? this.confidence,
+      reviewed: reviewed ?? this.reviewed,
       flag: flag ?? this.flag,
     );
   }
@@ -4497,6 +4748,15 @@ class AnswersCompanion extends UpdateCompanion<Answer> {
     if (fillScores.present) {
       map['fill_scores'] = Variable<String>(fillScores.value);
     }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (confidence.present) {
+      map['confidence'] = Variable<double>(confidence.value);
+    }
+    if (reviewed.present) {
+      map['reviewed'] = Variable<bool>(reviewed.value);
+    }
     if (flag.present) {
       map['flag'] = Variable<String>(flag.value);
     }
@@ -4512,6 +4772,9 @@ class AnswersCompanion extends UpdateCompanion<Answer> {
           ..write('detectedOptions: $detectedOptions, ')
           ..write('finalOptions: $finalOptions, ')
           ..write('fillScores: $fillScores, ')
+          ..write('status: $status, ')
+          ..write('confidence: $confidence, ')
+          ..write('reviewed: $reviewed, ')
           ..write('flag: $flag')
           ..write(')'))
         .toString();
@@ -5482,6 +5745,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $AnswersTable answers = $AnswersTable(this);
   late final $ResultsTable results = $ResultsTable(this);
   late final $MessagesTable messages = $MessagesTable(this);
+  late final Index idxScansExamStudent = Index(
+    'idx_scans_exam_student',
+    'CREATE INDEX idx_scans_exam_student ON scans (exam_id, exam_student_id)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5497,6 +5764,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     answers,
     results,
     messages,
+    idxScansExamStudent,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -8432,6 +8700,8 @@ typedef $$ScansTableCreateCompanionBuilder =
       required int page,
       Value<String?> setLabel,
       required String imagePath,
+      Value<String?> originalImagePath,
+      Value<double> sheetQuality,
       required String status,
       Value<DateTime> scannedAt,
     });
@@ -8443,6 +8713,8 @@ typedef $$ScansTableUpdateCompanionBuilder =
       Value<int> page,
       Value<String?> setLabel,
       Value<String> imagePath,
+      Value<String?> originalImagePath,
+      Value<double> sheetQuality,
       Value<String> status,
       Value<DateTime> scannedAt,
     });
@@ -8530,6 +8802,16 @@ class $$ScansTableFilterComposer extends Composer<_$AppDatabase, $ScansTable> {
 
   ColumnFilters<String> get imagePath => $composableBuilder(
     column: $table.imagePath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get originalImagePath => $composableBuilder(
+    column: $table.originalImagePath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get sheetQuality => $composableBuilder(
+    column: $table.sheetQuality,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8644,6 +8926,16 @@ class $$ScansTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get originalImagePath => $composableBuilder(
+    column: $table.originalImagePath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get sheetQuality => $composableBuilder(
+    column: $table.sheetQuality,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get status => $composableBuilder(
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
@@ -8721,6 +9013,16 @@ class $$ScansTableAnnotationComposer
 
   GeneratedColumn<String> get imagePath =>
       $composableBuilder(column: $table.imagePath, builder: (column) => column);
+
+  GeneratedColumn<String> get originalImagePath => $composableBuilder(
+    column: $table.originalImagePath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get sheetQuality => $composableBuilder(
+    column: $table.sheetQuality,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
@@ -8838,6 +9140,8 @@ class $$ScansTableTableManager
                 Value<int> page = const Value.absent(),
                 Value<String?> setLabel = const Value.absent(),
                 Value<String> imagePath = const Value.absent(),
+                Value<String?> originalImagePath = const Value.absent(),
+                Value<double> sheetQuality = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<DateTime> scannedAt = const Value.absent(),
               }) => ScansCompanion(
@@ -8847,6 +9151,8 @@ class $$ScansTableTableManager
                 page: page,
                 setLabel: setLabel,
                 imagePath: imagePath,
+                originalImagePath: originalImagePath,
+                sheetQuality: sheetQuality,
                 status: status,
                 scannedAt: scannedAt,
               ),
@@ -8858,6 +9164,8 @@ class $$ScansTableTableManager
                 required int page,
                 Value<String?> setLabel = const Value.absent(),
                 required String imagePath,
+                Value<String?> originalImagePath = const Value.absent(),
+                Value<double> sheetQuality = const Value.absent(),
                 required String status,
                 Value<DateTime> scannedAt = const Value.absent(),
               }) => ScansCompanion.insert(
@@ -8867,6 +9175,8 @@ class $$ScansTableTableManager
                 page: page,
                 setLabel: setLabel,
                 imagePath: imagePath,
+                originalImagePath: originalImagePath,
+                sheetQuality: sheetQuality,
                 status: status,
                 scannedAt: scannedAt,
               ),
@@ -8980,6 +9290,9 @@ typedef $$AnswersTableCreateCompanionBuilder =
       required String detectedOptions,
       required String finalOptions,
       required String fillScores,
+      Value<String> status,
+      Value<double> confidence,
+      Value<bool> reviewed,
       Value<String> flag,
     });
 typedef $$AnswersTableUpdateCompanionBuilder =
@@ -8990,6 +9303,9 @@ typedef $$AnswersTableUpdateCompanionBuilder =
       Value<String> detectedOptions,
       Value<String> finalOptions,
       Value<String> fillScores,
+      Value<String> status,
+      Value<double> confidence,
+      Value<bool> reviewed,
       Value<String> flag,
     });
 
@@ -9046,6 +9362,21 @@ class $$AnswersTableFilterComposer
 
   ColumnFilters<String> get fillScores => $composableBuilder(
     column: $table.fillScores,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get confidence => $composableBuilder(
+    column: $table.confidence,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get reviewed => $composableBuilder(
+    column: $table.reviewed,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9112,6 +9443,21 @@ class $$AnswersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get confidence => $composableBuilder(
+    column: $table.confidence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get reviewed => $composableBuilder(
+    column: $table.reviewed,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get flag => $composableBuilder(
     column: $table.flag,
     builder: (column) => ColumnOrderings(column),
@@ -9170,6 +9516,17 @@ class $$AnswersTableAnnotationComposer
     column: $table.fillScores,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<double> get confidence => $composableBuilder(
+    column: $table.confidence,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get reviewed =>
+      $composableBuilder(column: $table.reviewed, builder: (column) => column);
 
   GeneratedColumn<String> get flag =>
       $composableBuilder(column: $table.flag, builder: (column) => column);
@@ -9232,6 +9589,9 @@ class $$AnswersTableTableManager
                 Value<String> detectedOptions = const Value.absent(),
                 Value<String> finalOptions = const Value.absent(),
                 Value<String> fillScores = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<double> confidence = const Value.absent(),
+                Value<bool> reviewed = const Value.absent(),
                 Value<String> flag = const Value.absent(),
               }) => AnswersCompanion(
                 id: id,
@@ -9240,6 +9600,9 @@ class $$AnswersTableTableManager
                 detectedOptions: detectedOptions,
                 finalOptions: finalOptions,
                 fillScores: fillScores,
+                status: status,
+                confidence: confidence,
+                reviewed: reviewed,
                 flag: flag,
               ),
           createCompanionCallback:
@@ -9250,6 +9613,9 @@ class $$AnswersTableTableManager
                 required String detectedOptions,
                 required String finalOptions,
                 required String fillScores,
+                Value<String> status = const Value.absent(),
+                Value<double> confidence = const Value.absent(),
+                Value<bool> reviewed = const Value.absent(),
                 Value<String> flag = const Value.absent(),
               }) => AnswersCompanion.insert(
                 id: id,
@@ -9258,6 +9624,9 @@ class $$AnswersTableTableManager
                 detectedOptions: detectedOptions,
                 finalOptions: finalOptions,
                 fillScores: fillScores,
+                status: status,
+                confidence: confidence,
+                reviewed: reviewed,
                 flag: flag,
               ),
           withReferenceMapper: (p0) => p0

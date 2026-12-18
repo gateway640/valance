@@ -102,6 +102,7 @@ class ExamStudents extends Table {
       ];
 }
 
+@TableIndex(name: 'idx_scans_exam_student', columns: {#examId, #examStudentId})
 class Scans extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get examId =>
@@ -111,7 +112,15 @@ class Scans extends Table {
       .references(ExamStudents, #id, onDelete: KeyAction.cascade)();
   IntColumn get page => integer()();
   TextColumn get setLabel => text().nullable()();
+
+  /// Path to the aligned/warped sheet PNG (stored in app-private storage).
   TextColumn get imagePath => text()();
+
+  /// Optional path to the original captured photo before warping.
+  TextColumn get originalImagePath => text().nullable()();
+
+  /// Per-sheet 2-means separation (`mu1 - mu0`).
+  RealColumn get sheetQuality => real().withDefault(const Constant(0.0))();
 
   /// 'ok' | 'flagged' | 'incomplete'
   TextColumn get status => text()();
@@ -124,14 +133,23 @@ class Answers extends Table {
       integer().references(Scans, #id, onDelete: KeyAction.cascade)();
   IntColumn get question => integer()();
 
-  /// JSON list of zero-based option indices detected by CV.
+  /// JSON list of zero-based option indices detected by CV (`autoMark`).
   TextColumn get detectedOptions => text()();
 
-  /// JSON list of zero-based option indices after review/correction.
+  /// JSON list of zero-based option indices after human review (`finalMark`).
   TextColumn get finalOptions => text()();
 
-  /// JSON list of double fill scores in [0..1].
+  /// JSON list of disc coverage scores in [0..1] (`coverages`).
   TextColumn get fillScores => text()();
+
+  /// 'marked' | 'blank' | 'multiple' | 'ambiguous'
+  TextColumn get status => text().withDefault(const Constant('blank'))();
+
+  /// Decision confidence margin from Stage 9.
+  RealColumn get confidence => real().withDefault(const Constant(1.0))();
+
+  /// Whether a human confirmed or edited this answer during Stage 10 review.
+  BoolColumn get reviewed => boolean().withDefault(const Constant(false))();
 
   /// 'none' | 'multiple' | 'doubtful' | 'manual'
   TextColumn get flag => text().withDefault(const Constant('none'))();
@@ -191,7 +209,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -199,7 +217,14 @@ class AppDatabase extends _$AppDatabase {
           await m.createAll();
         },
         onUpgrade: (m, from, to) async {
-          // Future schema migrations go here.
+          if (from < 2) {
+            await m.addColumn(scans, scans.originalImagePath);
+            await m.addColumn(scans, scans.sheetQuality);
+            await m.addColumn(answers, answers.status);
+            await m.addColumn(answers, answers.confidence);
+            await m.addColumn(answers, answers.reviewed);
+            await m.createIndex(idxScansExamStudent);
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/layout/sheet_layout.dart';
 import '../../../core/utils/media_store.dart';
 import '../../../core/widgets/common_states.dart';
+import '../../../omr/template/sheet_template.dart';
 import '../../exams/presentation/exams_controller.dart';
 import '../../students/presentation/students_controller.dart';
 import '../data/scan_repository.dart';
@@ -127,6 +129,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
                 includePhoto: exam.includePhoto,
                 version: exam.layoutVersion,
               );
+              final template = SheetTemplate.fromSheetLayout(layout, scale: 2.5);
 
               return ListView.builder(
                 padding: const EdgeInsets.all(16),
@@ -135,7 +138,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
                   final detail = filtered[idx];
                   return _ReviewScanCard(
                     exam: exam,
-                    layout: layout,
+                    template: template,
                     detail: detail,
                     showAllQuestions: _showAllScans,
                     loadWarpedImage: _loadWarpedImage,
@@ -154,7 +157,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
 class _ReviewScanCard extends ConsumerWidget {
   const _ReviewScanCard({
     required this.exam,
-    required this.layout,
+    required this.template,
     required this.detail,
     required this.showAllQuestions,
     required this.loadWarpedImage,
@@ -162,7 +165,7 @@ class _ReviewScanCard extends ConsumerWidget {
   });
 
   final Exam exam;
-  final SheetLayout layout;
+  final SheetTemplate template;
   final FlaggedScanDetail detail;
   final bool showAllQuestions;
   final Future<ui.Image?> Function(String path) loadWarpedImage;
@@ -182,6 +185,8 @@ class _ReviewScanCard extends ConsumerWidget {
     final questionsToShow = showAllQuestions
         ? detail.answers
         : detail.answers.where((a) => a.flag != 'none').toList();
+
+    final qualityPct = (detail.scan.sheetQuality * 100).round();
 
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
@@ -205,7 +210,8 @@ class _ReviewScanCard extends ConsumerWidget {
                       ),
                       Text(
                         'Page ${detail.scan.page} • Status: ${detail.scan.status.toUpperCase()}'
-                        '${detail.scan.setLabel != null ? " • Set ${detail.scan.setLabel}" : ""}',
+                        '${detail.scan.setLabel != null ? " • Set ${detail.scan.setLabel}" : ""}'
+                        '${detail.scan.sheetQuality > 0 ? " • Quality $qualityPct%" : ""}',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
@@ -278,20 +284,23 @@ class _ReviewScanCard extends ConsumerWidget {
                 future: loadWarpedImage(detail.scan.imagePath),
                 builder: (context, snapshot) {
                   final warpedImg = snapshot.data;
-                  final rowsForPage = layout.questionsForPage(detail.scan.page);
-                  final rowByQ = {
-                    for (final r in rowsForPage) r.questionNumber: r,
-                  };
 
                   return Column(
                     children: questionsToShow.map((ans) {
                       final finalOpts = (jsonDecode(ans.finalOptions) as List)
                           .map((e) => (e as num).toInt())
                           .toList();
-                      final scores = (jsonDecode(ans.fillScores) as List)
+                      final coverages = (jsonDecode(ans.fillScores) as List)
                           .map((e) => (e as num).toDouble())
                           .toList();
-                      final rowSpec = rowByQ[ans.question];
+                      final localQ =
+                          ((ans.question - 1) % exam.questionCount) + 1;
+                      final rowSpec = template.questionByNumber(localQ);
+
+                      final isMultipleSelected =
+                          ans.status == 'multiple' || finalOpts.length >= 2;
+                      final isBlankSelected =
+                          finalOpts.isEmpty && ans.flag == 'none';
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
@@ -320,7 +329,9 @@ class _ReviewScanCard extends ConsumerWidget {
                                 if (ans.flag != 'none')
                                   Chip(
                                     label: Text(
-                                      ans.flag.toUpperCase(),
+                                      ans.status == 'multiple'
+                                          ? 'MULTIPLE'
+                                          : 'AMBIGUOUS',
                                       style: TextStyle(
                                         fontSize: 11,
                                         color: cs.onErrorContainer,
@@ -328,10 +339,18 @@ class _ReviewScanCard extends ConsumerWidget {
                                     ),
                                     backgroundColor: cs.errorContainer,
                                     visualDensity: VisualDensity.compact,
+                                  )
+                                else if (ans.reviewed)
+                                  Chip(
+                                    label: const Text(
+                                      'REVIEWED',
+                                      style: TextStyle(fontSize: 11),
+                                    ),
+                                    visualDensity: VisualDensity.compact,
                                   ),
                                 const Spacer(),
                                 Text(
-                                  scores
+                                  coverages
                                       .asMap()
                                       .entries
                                       .map((e) =>
@@ -344,12 +363,12 @@ class _ReviewScanCard extends ConsumerWidget {
                             if (warpedImg != null && rowSpec != null) ...[
                               const SizedBox(height: 8),
                               SizedBox(
-                                height: 54,
+                                height: 58,
                                 width: double.infinity,
                                 child: CustomPaint(
                                   painter: _BubbleRowCropPainter(
                                     image: warpedImg,
-                                    layout: layout,
+                                    template: template,
                                     row: rowSpec,
                                   ),
                                 ),
@@ -380,14 +399,14 @@ class _ReviewScanCard extends ConsumerWidget {
                                             scanId: detail.scan.id,
                                             answerId: ans.id,
                                             finalOptions: [optIdx],
+                                            resolvedStatus: 'marked',
                                           );
                                     },
                                   );
                                 }),
                                 ChoiceChip(
                                   label: const Text('Blank'),
-                                  selected: finalOpts.isEmpty &&
-                                      ans.flag == 'none',
+                                  selected: isBlankSelected,
                                   onSelected: (_) {
                                     ref
                                         .read(scannerControllerProvider.notifier)
@@ -396,6 +415,30 @@ class _ReviewScanCard extends ConsumerWidget {
                                           scanId: detail.scan.id,
                                           answerId: ans.id,
                                           finalOptions: const [],
+                                          resolvedStatus: 'blank',
+                                        );
+                                  },
+                                ),
+                                ChoiceChip(
+                                  label: const Text('Multiple'),
+                                  selected: isMultipleSelected &&
+                                      ans.flag == 'none',
+                                  onSelected: (_) {
+                                    // Preserve detected multiple options or pick top 2.
+                                    var multi = finalOpts.length >= 2
+                                        ? finalOpts
+                                        : _topTwoIndices(
+                                            coverages,
+                                            exam.optionCount,
+                                          );
+                                    ref
+                                        .read(scannerControllerProvider.notifier)
+                                        .correctAnswer(
+                                          exam: exam,
+                                          scanId: detail.scan.id,
+                                          answerId: ans.id,
+                                          finalOptions: multi,
+                                          resolvedStatus: 'multiple',
                                         );
                                   },
                                 ),
@@ -414,39 +457,45 @@ class _ReviewScanCard extends ConsumerWidget {
       ),
     );
   }
+
+  static List<int> _topTwoIndices(List<double> coverages, int optionCount) {
+    final n = math.min(coverages.length, optionCount);
+    if (n < 2) return const [0, 1];
+    final order = List<int>.generate(n, (i) => i)
+      ..sort((a, b) => coverages[b].compareTo(coverages[a]));
+    return [order[0], order[1]]..sort();
+  }
 }
 
 class _BubbleRowCropPainter extends CustomPainter {
   const _BubbleRowCropPainter({
     required this.image,
-    required this.layout,
+    required this.template,
     required this.row,
   });
 
   final ui.Image image;
-  final SheetLayout layout;
-  final QuestionBubbleRow row;
+  final SheetTemplate template;
+  final TemplateQuestion row;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final leftMm = row.labelRectMm.left - 1.5;
-    final rightMm =
-        (row.bubbles.isNotEmpty ? row.bubbles.last.centerMm.x + row.bubbles.last.radiusMm : leftMm + 25.0) +
-            2.0;
-    final bubbleRadiusMm = row.bubbles.isNotEmpty ? row.bubbles.first.radiusMm : 2.0;
-    final yPadMm = (bubbleRadiusMm * 2.2).clamp(3.0, 5.0);
-    final centerY = row.bubbles.isNotEmpty
-        ? row.bubbles.first.centerMm.y
-        : row.labelRectMm.centerY;
-    final srcLeft = layout.mmToWarpedPxX(leftMm).clamp(0.0, image.width - 1.0);
-    final srcRight = layout
-        .mmToWarpedPxX(rightMm)
-        .clamp(srcLeft + 10.0, image.width.toDouble());
-    final srcTop =
-        layout.mmToWarpedPxY(centerY - yPadMm).clamp(0.0, image.height - 1.0);
-    final srcBottom = layout
-        .mmToWarpedPxY(centerY + yPadMm)
-        .clamp(srcTop + 10.0, image.height.toDouble());
+    final sx = image.width / template.canonicalWidth;
+    final sy = image.height / template.canonicalHeight;
+
+    final leftCanon = row.labelLeftX - 4.0;
+    final rightCanon = (row.centers.isNotEmpty
+            ? row.centers.last.x + row.radius + 6.0
+            : leftCanon + 80.0);
+    final centerY = row.centers.isNotEmpty ? row.centers.first.y : 500.0;
+    final yPad = math.max(row.radius * 2.1, 14.0);
+
+    final srcLeft = (leftCanon * sx).clamp(0.0, image.width - 1.0);
+    final srcRight =
+        (rightCanon * sx).clamp(srcLeft + 10.0, image.width.toDouble());
+    final srcTop = ((centerY - yPad) * sy).clamp(0.0, image.height - 1.0);
+    final srcBottom =
+        ((centerY + yPad) * sy).clamp(srcTop + 10.0, image.height.toDouble());
 
     final srcRect = Rect.fromLTRB(srcLeft, srcTop, srcRight, srcBottom);
     final dstRect = Offset.zero & size;

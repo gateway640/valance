@@ -7,6 +7,7 @@ import '../features/exams/presentation/exam_dashboard_screen.dart';
 import '../features/exams/presentation/home_screen.dart';
 import '../features/messaging/presentation/send_screen.dart';
 import '../features/results/presentation/results_screen.dart';
+import '../features/results/presentation/sheet_answer_viewer_screen.dart';
 import '../features/scanner/presentation/answer_key_screen.dart';
 import '../features/scanner/presentation/review_screen.dart';
 import '../features/scanner/presentation/scan_hub_screen.dart';
@@ -152,6 +153,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/cv-proof',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const ScannerProofScreen(),
+      ),
+      GoRoute(
+        path: '/sheet-viewer/:examStudentId',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          final id =
+              int.tryParse(state.pathParameters['examStudentId'] ?? '');
+          if (id == null) return const ScannerProofScreen();
+          return SheetAnswerViewerScreen(examStudentId: id);
+        },
       ),
     ],
   );

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
@@ -253,6 +254,13 @@ class _ParentMessageCard extends ConsumerWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
+                // View OMR sheet with answers
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      context.push('/sheet-viewer/${item.examStudent.id}'),
+                  icon: const Icon(Icons.fact_check_outlined, size: 18),
+                  label: const Text('View Sheet'),
+                ),
                 FilledButton.icon(
                   onPressed: () async {
                     final ok = await ctrl.openWhatsApp(exam: exam, item: item);

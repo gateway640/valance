@@ -1,44 +1,57 @@
-/// Thresholds and tuning configuration for the OMR scanner.
-/// Pure Dart with no Flutter imports.
+/// Configuration thresholds for the Stages 0–9 OMR pipeline.
 class OmrThresholds {
   const OmrThresholds({
-    this.fillThreshold = 0.33,
-    this.blankThreshold = 0.14,
-    this.consensusFrames = 3,
-    this.minBlurLaplacianVariance = 35.0,
-    this.minSheetAreaRatio = 0.16,
-    this.maxAspectSkewRatio = 2.2,
+    this.stabilityDurationMs = 600,
+    this.minBlurLaplacianVariance = 45.0,
+    this.minLiveBlurVariance = 22.0,
+    this.minSheetAreaRatio = 0.40,
+    this.aspectTolerance = 0.06,
+    this.maxAspectSkewRatio = 1.65,
+    this.minSourceBubblePx = 14.0,
+    this.minWarpedBubblePx = 20.0,
     this.maxGlareAreaRatio = 0.04,
+    this.maxLargestGlareBlobRatio = 0.025,
+    this.ruleLineToleranceCanonPx = 2.5,
+    this.minSheetSeparation = 0.35,
+    this.requireMarkContrast = true,
   });
 
-  /// A bubble whose fill score is >= this value is considered clearly marked.
-  ///
-  /// The fill score is computed as (paperLevel − innerMean) / span, clamped
-  /// to [0, 1].  A fully-filled bubble typically scores 0.55–0.90.  A lightly
-  /// pencilled bubble on a low-contrast scan scores roughly 0.28–0.45.
-  /// Setting this to 0.33 catches both while still rejecting the printed
-  /// circle outline of an empty bubble (typically 0.10–0.20).
-  final double fillThreshold;
+  /// Continuous page stability duration required before full-res capture (Stage 0).
+  final int stabilityDurationMs;
 
-  /// A bubble whose fill score is <= this value is considered genuinely blank.
-  ///
-  /// Scores above blankThreshold but below fillThreshold enter the
-  /// dominant-winner check in BubbleClassifier, which auto-accepts the
-  /// highest-scoring bubble if it leads the second-highest by >= 8 pp.
-  final double blankThreshold;
-
-  /// Number of consecutive agreeing frames required to confirm a live scan.
-  final int consensusFrames;
-
-  /// Minimum Laplacian variance of the warped sheet to accept sharpness.
+  /// Minimum canonical Laplacian variance on the warped sheet (Stage 1).
   final double minBlurLaplacianVariance;
 
-  /// Minimum sheet quad area as a fraction of the camera frame area.
+  /// Minimum Laplacian variance on low-res live preview frames (Stage 0).
+  final double minLiveBlurVariance;
+
+  /// Minimum detected page quad area fraction of the frame (Stage 2: >= 40%).
   final double minSheetAreaRatio;
 
-  /// Maximum ratio between opposite edge lengths of the detected quad.
+  /// Aspect ratio tolerance around canonical printed border 753.5 : 1094.5 (Stage 2: ~5%).
+  final double aspectTolerance;
+
+  /// Maximum opposite edge length ratio before rejecting bad perspective tilt.
   final double maxAspectSkewRatio;
 
-  /// Maximum fraction of washed-out specular-glare pixels in the bubble area.
+  /// Minimum bubble diameter in source image pixels before alignment.
+  final double minSourceBubblePx;
+
+  /// Minimum bubble diameter on the warped canvas in pixels (Stage 1: >= 20 px).
+  final double minWarpedBubblePx;
+
+  /// Maximum glare tile fraction inside the sheet interior (Stage 1).
   final double maxGlareAreaRatio;
+
+  /// Maximum single connected glare blob fraction inside the sheet interior (Stage 1).
+  final double maxLargestGlareBlobRatio;
+
+  /// Maximum horizontal rule-line offset in canonical px (Stage 4: ~±2 px).
+  final double ruleLineToleranceCanonPx;
+
+  /// Minimum 2-means separation `mu1 - mu0` required to trust the sheet (Stage 8: 0.35).
+  final double minSheetSeparation;
+
+  /// When true, rejects sheets where `mu1 - mu0 < minSheetSeparation`.
+  final bool requireMarkContrast;
 }

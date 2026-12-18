@@ -8,6 +8,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/layout/sheet_layout.dart';
 import '../../../core/widgets/common_states.dart';
+import '../../../grading/key_parser.dart';
 import '../../exams/presentation/exams_controller.dart';
 import '../domain/scan_pipeline_models.dart';
 import 'scanner_controller.dart';
@@ -83,7 +84,7 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Paste letters continuously (e.g. ABCDABCD) or comma/space-separated (e.g. A, BC, X for cancelled).',
+                'Paste numbered lines (e.g. "1. A", "2) B", "3 - C") or letters (e.g. "ABCDABCD" or "A, BC, X" for cancelled).',
               ),
               const SizedBox(height: 10),
               TextField(
@@ -111,28 +112,25 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
     );
     if (pasted == null || pasted.trim().isEmpty) return;
 
-    final raw = pasted.trim().toUpperCase();
-    final tokens = raw.contains(RegExp(r'[\s,;|\n]'))
-        ? raw.split(RegExp(r'[\s,;|\n]+')).where((t) => t.isNotEmpty).toList()
-        : raw.split('');
+    final parsed = KeyParser.parse(
+      pasted,
+      questionCount: exam.questionCount,
+      optionCount: exam.optionCount,
+      requireCompleteNumbered: true,
+    );
+
+    if (!parsed.isValid) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(parsed.errors.first)),
+      );
+      return;
+    }
 
     setState(() {
       _dirty = true;
-      for (var i = 0; i < tokens.length && i < exam.questionCount; i++) {
-        final qNum = i + 1;
-        var token = tokens[i].replaceFirst(RegExp(r'^\d+[:.\-]'), '');
-        if (token == 'X' || token == '*') {
-          _localKeys[qNum] = (options: <int>{}, cancelled: true);
-          continue;
-        }
-        final opts = <int>{};
-        for (final ch in token.split('')) {
-          final idx = SheetLayout.optionLabels.indexOf(ch);
-          if (idx >= 0 && idx < exam.optionCount) {
-            opts.add(idx);
-          }
-        }
-        _localKeys[qNum] = (options: opts, cancelled: false);
+      for (final entry in parsed.entries.entries) {
+        _localKeys[entry.key] = entry.value;
       }
     });
   }
