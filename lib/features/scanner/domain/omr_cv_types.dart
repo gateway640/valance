@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../../../core/layout/sheet_layout.dart';
 import '../../../core/scoring/bubble_classifier.dart';
+import '../../../omr/template/sheet_template.dart' show Point2D;
 import 'scan_pipeline_models.dart';
 
 /// Raw pixel input from a live camera frame (Y plane or BGRA).
@@ -46,6 +47,7 @@ class CvWorkerResponse {
     this.warpedHeight = 0,
     this.setClassification,
     this.questions = const [],
+    this.refinedCentersByQuestion = const {},
     this.warpedGrayBytes,
     this.warpedPngBytes,
     this.alignedOverlayPngBytes,
@@ -73,6 +75,7 @@ class CvWorkerResponse {
   final int cvElapsedMs;
   final SetClassification? setClassification;
   final List<QuestionClassification> questions;
+  final Map<int, List<Point2D>> refinedCentersByQuestion;
   final Uint8List? warpedGrayBytes;
   final Uint8List? warpedPngBytes;
   final Uint8List? alignedOverlayPngBytes;

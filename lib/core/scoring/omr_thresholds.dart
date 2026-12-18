@@ -2,17 +2,17 @@
 class OmrThresholds {
   const OmrThresholds({
     this.stabilityDurationMs = 600,
-    this.minBlurLaplacianVariance = 45.0,
-    this.minLiveBlurVariance = 22.0,
+    this.minBlurLaplacianVariance = 16.0,
+    this.minLiveBlurVariance = 8.0,
     this.minSheetAreaRatio = 0.40,
-    this.aspectTolerance = 0.06,
+    this.aspectTolerance = 0.22,
     this.maxAspectSkewRatio = 1.65,
-    this.minSourceBubblePx = 14.0,
+    this.minSourceBubblePx = 9.0,
     this.minWarpedBubblePx = 20.0,
-    this.maxGlareAreaRatio = 0.04,
-    this.maxLargestGlareBlobRatio = 0.025,
+    this.maxGlareAreaRatio = 0.08,
+    this.maxLargestGlareBlobRatio = 0.05,
     this.ruleLineToleranceCanonPx = 2.5,
-    this.minSheetSeparation = 0.35,
+    this.minSheetSeparation = 0.30,
     this.requireMarkContrast = true,
   });
 

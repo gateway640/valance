@@ -25,6 +25,8 @@ class PageCandidate {
     required this.aspectRatio,
     required this.borderFullyVisible,
     required this.estimatedSourceBubblePx,
+    this.isLikelyOuterPaper = false,
+    this.wasRotated90 = false,
   });
 
   /// Ordered `[TL, TR, BR, BL]` in full-resolution image pixel coordinates.
@@ -33,6 +35,8 @@ class PageCandidate {
   final double aspectRatio;
   final bool borderFullyVisible;
   final double estimatedSourceBubblePx;
+  final bool isLikelyOuterPaper;
+  final bool wasRotated90;
 }
 
 class PageDetectionResult {
@@ -215,14 +219,14 @@ class LiveCaptureStabilityTracker {
 class PageDetector {
   const PageDetector({
     this.minAreaRatio = 0.40,
-    this.aspectTolerance = 0.06,
+    this.aspectTolerance = 0.22,
     this.maxEdgeSkewRatio = 1.65,
-    this.minSourceBubblePx = 14.0,
+    this.minSourceBubblePx = 9.0,
     this.minWarpedBubblePx = 20.0,
-    this.minBlurVariance = 45.0,
-    this.minLiveBlurVariance = 22.0,
-    this.maxGlareRatio = 0.04,
-    this.maxLargestGlareBlobRatio = 0.025,
+    this.minBlurVariance = 16.0,
+    this.minLiveBlurVariance = 8.0,
+    this.maxGlareRatio = 0.08,
+    this.maxLargestGlareBlobRatio = 0.05,
     this.maxDetectDim = 1000,
   });
 
@@ -237,7 +241,9 @@ class PageDetector {
   final double maxLargestGlareBlobRatio;
   final int maxDetectDim;
 
-  /// Stage 2: finds the printed page border quad (`TL, TR, BR, BL`) in [gray].
+  /// Stage 2: finds candidate page quads (`TL, TR, BR, BL`) in [gray] using
+  /// both adaptive-threshold printed border detection and Otsu bright-paper
+  /// isolation (for photos on dark desks, clipboards, or screens).
   PageDetectionResult detectPage(
     cv.Mat gray,
     SheetTemplate template,
@@ -257,11 +263,16 @@ class PageDetector {
 
     cv.Mat? resized;
     cv.Mat? blurred;
-    cv.Mat? bin;
-    cv.Mat? kernel;
-    cv.Mat? closed;
-    cv.Contours? contours;
-    cv.VecVec4i? hierarchy;
+    cv.Mat? binAdapt;
+    cv.Mat? kClose5;
+    cv.Mat? closedAdapt;
+    cv.Mat? binOtsu;
+    cv.Mat? kPaper7;
+    cv.Mat? kPaper3;
+    cv.Mat? openedOtsu7;
+    cv.Mat? openedOtsu3;
+    cv.Mat? binSoft;
+    cv.Mat? closedSoft;
 
     try {
       final cv.Mat work;
@@ -280,7 +291,45 @@ class PageDetector {
       final blockSize = ((minDetDim / 20.0).round().clamp(21, 75)) | 1;
 
       blurred = cv.gaussianBlur(work, (5, 5), 1.2);
-      bin = cv.adaptiveThreshold(
+      kClose5 = cv.getStructuringElement(cv.MORPH_RECT, (5, 5));
+
+      final valid = <PageCandidate>[];
+      final enclosingUprightQuads =
+          <({List<Point2D> corners, double areaRatio})>[];
+      PageRejectReason? nearestReject;
+      var bestAttemptAreaRatio = 0.0;
+      var bestAttemptAspect = 0.0;
+      var bestAttemptBubblePx = 0.0;
+      List<Point2D>? bestAttemptPts;
+
+      void absorbBinaryContours(
+        cv.Mat binary, {
+        required int mode,
+        required bool isOuterPass,
+      }) {
+        final res = _extractQuadsFromBinary(
+          binary: binary,
+          contourMode: mode,
+          isOuterPass: isOuterPass,
+          imgW: imgW,
+          imgH: imgH,
+          detScale: detScale,
+          template: template,
+        );
+        valid.addAll(res.valid);
+        enclosingUprightQuads.addAll(res.uprightQuads);
+        nearestReject ??= res.nearestReject;
+        if (res.bestAttemptAreaRatio > bestAttemptAreaRatio &&
+            res.bestAttemptPts != null) {
+          bestAttemptAreaRatio = res.bestAttemptAreaRatio;
+          bestAttemptAspect = res.bestAttemptAspect;
+          bestAttemptBubblePx = res.bestAttemptBubblePx;
+          bestAttemptPts = res.bestAttemptPts;
+        }
+      }
+
+      // Pass A: printed dark/pink border via adaptive threshold.
+      binAdapt = cv.adaptiveThreshold(
         blurred,
         255,
         cv.ADAPTIVE_THRESH_GAUSSIAN_C,
@@ -288,12 +337,218 @@ class PageDetector {
         blockSize,
         9.0,
       );
-      kernel = cv.getStructuringElement(cv.MORPH_RECT, (5, 5));
-      closed = cv.morphologyEx(bin, cv.MORPH_CLOSE, kernel);
+      closedAdapt = cv.morphologyEx(binAdapt, cv.MORPH_CLOSE, kClose5);
+      absorbBinaryContours(
+        closedAdapt,
+        mode: cv.RETR_LIST,
+        isOuterPass: false,
+      );
 
+      // Pass B: bright white A4 paper isolation via Otsu (robust on dark desks/monitors
+      // or faint borders). Morph open (7x7) detaches small desk notes/guides without
+      // closing/bridging nearby clutter; 3x3 open preserves sharp perspective corners.
+      final (_, otsuMat) = cv.threshold(
+        blurred,
+        0,
+        255,
+        cv.THRESH_BINARY + cv.THRESH_OTSU,
+      );
+      binOtsu = otsuMat;
+      kPaper7 = cv.getStructuringElement(cv.MORPH_RECT, (7, 7));
+      openedOtsu7 = cv.morphologyEx(binOtsu, cv.MORPH_OPEN, kPaper7);
+      absorbBinaryContours(
+        openedOtsu7,
+        mode: cv.RETR_EXTERNAL,
+        isOuterPass: true,
+      );
+
+      kPaper3 = cv.getStructuringElement(cv.MORPH_RECT, (3, 3));
+      openedOtsu3 = cv.morphologyEx(binOtsu, cv.MORPH_OPEN, kPaper3);
+      absorbBinaryContours(
+        openedOtsu3,
+        mode: cv.RETR_EXTERNAL,
+        isOuterPass: true,
+      );
+
+      // Pass C (fallback only): lower-constant adaptive threshold for very faint borders.
+      // Reject inner table/grid contours that were rotated 90° while enclosed inside
+      // an upright outer paper contour (e.g. squished sheet whose inner grid became
+      // wider than tall).
+      valid.removeWhere((cand) {
+        if (!cand.wasRotated90) return false;
+        final cx = cand.corners.fold(0.0, (s, p) => s + p.x) / 4.0;
+        final cy = cand.corners.fold(0.0, (s, p) => s + p.y) / 4.0;
+        final enclosedByUpright = enclosingUprightQuads.any(
+          (outer) =>
+              outer.areaRatio > cand.areaRatio / 0.88 &&
+              _pointInConvexQuad(Point2D(cx, cy), outer.corners),
+        );
+        if (enclosedByUpright) {
+          nearestReject ??= PageRejectReason.badAspectRatio;
+          return true;
+        }
+        return false;
+      });
+
+      if (valid.isEmpty) {
+        binSoft = cv.adaptiveThreshold(
+          blurred,
+          255,
+          cv.ADAPTIVE_THRESH_GAUSSIAN_C,
+          cv.THRESH_BINARY_INV,
+          blockSize,
+          5.0,
+        );
+        closedSoft = cv.morphologyEx(binSoft, cv.MORPH_CLOSE, kClose5);
+        absorbBinaryContours(
+          closedSoft,
+          mode: cv.RETR_LIST,
+          isOuterPass: false,
+        );
+      }
+
+      // Reject inner table/grid contours that were rotated 90° while enclosed inside
+      // an upright outer paper contour (e.g. squished sheet whose inner grid became
+      // wider than tall).
+      valid.removeWhere((cand) {
+        if (!cand.wasRotated90) return false;
+        final cx = cand.corners.fold(0.0, (s, p) => s + p.x) / 4.0;
+        final cy = cand.corners.fold(0.0, (s, p) => s + p.y) / 4.0;
+        final enclosedByUpright = enclosingUprightQuads.any(
+          (outer) =>
+              outer.areaRatio > cand.areaRatio / 0.88 &&
+              _pointInConvexQuad(Point2D(cx, cy), outer.corners),
+        );
+        if (enclosedByUpright) {
+          nearestReject ??= PageRejectReason.badAspectRatio;
+          return true;
+        }
+        return false;
+      });
+
+      if (valid.isEmpty) {
+        final norm = bestAttemptPts == null
+            ? const <Point2D>[]
+            : bestAttemptPts!
+                .map((p) => Point2D(p.x / imgW, p.y / imgH))
+                .toList(growable: false);
+        final reason = nearestReject ?? PageRejectReason.noPageBorder;
+        return PageDetectionResult(
+          found: false,
+          rejectReason: reason,
+          message: _rejectMessage(reason),
+          bestQuadNormalized: norm,
+          areaRatio: bestAttemptAreaRatio,
+          aspectRatio: bestAttemptAspect,
+          estimatedSourceBubblePx: bestAttemptBubblePx,
+        );
+      }
+
+      // Sort largest first, deduplicate near-identical quads, while preferring
+      // Otsu outer-paper contours over adaptive-threshold dark-desk halos and
+      // preserving up to one secondary outer variant when sharp-corner Otsu (3x3)
+      // differs meaningfully (>0.75 px) from 7x7-opened Otsu.
+      valid.sort((a, b) => b.areaRatio.compareTo(a.areaRatio));
+      final distinct = <PageCandidate>[];
+      var outerVariants = 0;
+      for (final cand in valid) {
+        var matchedIdx = -1;
+        var matchedDist = double.infinity;
+        for (var i = 0; i < distinct.length; i++) {
+          final kept = distinct[i];
+          final ratio = math.min(cand.areaRatio, kept.areaRatio) /
+              math.max(cand.areaRatio, kept.areaRatio);
+          final cornerDist = _maxCornerDist(cand.corners, kept.corners);
+          if (ratio > 0.92 && cornerDist < math.min(imgW, imgH) * 0.04) {
+            matchedIdx = i;
+            matchedDist = cornerDist;
+            break;
+          }
+        }
+        if (matchedIdx < 0) {
+          if (cand.isLikelyOuterPaper) outerVariants++;
+          distinct.add(cand);
+        } else if (cand.isLikelyOuterPaper && !distinct[matchedIdx].isLikelyOuterPaper) {
+          distinct[matchedIdx] = cand;
+          outerVariants++;
+        } else if (cand.isLikelyOuterPaper &&
+            distinct[matchedIdx].isLikelyOuterPaper &&
+            matchedDist >= 0.75 &&
+            outerVariants < 2) {
+          distinct.add(cand);
+          outerVariants++;
+        }
+      }
+
+      // Prefer inner printed border candidate before outer paper boundary when
+      // both nested quads (~72%..93% area ratio) exist.
+      if (distinct.length >= 2) {
+        final outer = distinct[0];
+        for (var i = 1; i < distinct.length; i++) {
+          final cand = distinct[i];
+          final ratio = cand.areaRatio / outer.areaRatio;
+          if (!cand.isLikelyOuterPaper && ratio >= 0.72 && ratio <= 0.93) {
+            distinct[0] = cand;
+            distinct[i] = outer;
+            break;
+          }
+        }
+      }
+
+      final primary = distinct.first;
+      final norm = primary.corners
+          .map((p) => Point2D(p.x / imgW, p.y / imgH))
+          .toList(growable: false);
+
+      return PageDetectionResult(
+        found: true,
+        rejectReason: PageRejectReason.none,
+        message: 'Page detected',
+        candidates: distinct,
+        bestQuadNormalized: norm,
+        areaRatio: primary.areaRatio,
+        aspectRatio: primary.aspectRatio,
+        estimatedSourceBubblePx: primary.estimatedSourceBubblePx,
+      );
+    } finally {
+      resized?.dispose();
+      blurred?.dispose();
+      binAdapt?.dispose();
+      kClose5?.dispose();
+      closedAdapt?.dispose();
+      binOtsu?.dispose();
+      kPaper7?.dispose();
+      kPaper3?.dispose();
+      openedOtsu7?.dispose();
+      openedOtsu3?.dispose();
+      binSoft?.dispose();
+      closedSoft?.dispose();
+    }
+  }
+
+  ({
+    List<PageCandidate> valid,
+    List<({List<Point2D> corners, double areaRatio})> uprightQuads,
+    PageRejectReason? nearestReject,
+    double bestAttemptAreaRatio,
+    double bestAttemptAspect,
+    double bestAttemptBubblePx,
+    List<Point2D>? bestAttemptPts,
+  }) _extractQuadsFromBinary({
+    required cv.Mat binary,
+    required int contourMode,
+    required bool isOuterPass,
+    required int imgW,
+    required int imgH,
+    required double detScale,
+    required SheetTemplate template,
+  }) {
+    cv.Contours? contours;
+    cv.VecVec4i? hierarchy;
+    try {
       (contours, hierarchy) = cv.findContours(
-        closed,
-        cv.RETR_LIST,
+        binary,
+        contourMode,
         cv.CHAIN_APPROX_SIMPLE,
       );
 
@@ -302,6 +557,7 @@ class PageDetector {
       final invScale = 1.0 / detScale;
 
       final valid = <PageCandidate>[];
+      final uprightQuads = <({List<Point2D> corners, double areaRatio})>[];
       PageRejectReason? nearestReject;
       var bestAttemptAreaRatio = 0.0;
       var bestAttemptAspect = 0.0;
@@ -312,11 +568,11 @@ class PageDetector {
         final c = contours[i];
         final detArea = cv.contourArea(c);
         final roughAreaRatio = (detArea * invScale * invScale) / imgArea;
-        if (roughAreaRatio < 0.12 || roughAreaRatio > 0.99) continue;
+        if (roughAreaRatio < 0.12 || roughAreaRatio > 0.96) continue;
 
         final peri = cv.arcLength(c, true);
         List<Point2D>? rawPts;
-        for (final epsFactor in const [0.02, 0.03, 0.015]) {
+        for (final epsFactor in const [0.02, 0.03, 0.015, 0.04]) {
           final approx = cv.approxPolyDP(c, epsFactor * peri, true);
           try {
             if (approx.length == 4 && cv.isContourConvex(approx)) {
@@ -332,11 +588,23 @@ class PageDetector {
         }
         if (rawPts == null) continue;
 
-        final ordered = orderQuadCorners(rawPts);
-        if (!isConvexQuad(ordered)) continue;
+        final rawOrdered = orderQuadCorners(rawPts, enforcePortrait: false);
+        if (!isConvexQuad(rawOrdered)) continue;
+
+        final rawHoriz = rawOrdered[0].distanceTo(rawOrdered[1]) +
+            rawOrdered[2].distanceTo(rawOrdered[3]);
+        final rawVert = rawOrdered[1].distanceTo(rawOrdered[2]) +
+            rawOrdered[3].distanceTo(rawOrdered[0]);
+        final wasRotated90 = rawHoriz > rawVert * 1.05;
+        final ordered = wasRotated90
+            ? [rawOrdered[3], rawOrdered[0], rawOrdered[1], rawOrdered[2]]
+            : rawOrdered;
 
         final fullArea = quadArea(ordered);
         final areaRatio = fullArea / imgArea;
+        if (!wasRotated90 && areaRatio >= 0.35) {
+          uprightQuads.add((corners: ordered, areaRatio: areaRatio));
+        }
 
         final topLen = ordered[0].distanceTo(ordered[1]);
         final rightLen = ordered[1].distanceTo(ordered[2]);
@@ -356,7 +624,7 @@ class PageDetector {
         final horizSkew = math.max(topLen / botLen, botLen / topLen);
         final vertSkew = math.max(leftLen / rightLen, rightLen / leftLen);
 
-        final visible = _allCornersInsideFrame(ordered, imgW, imgH, margin: 1.0);
+        final visible = _allCornersInsideFrame(ordered, imgW, imgH, margin: 2.0);
         final minWidthPx = math.min(topLen, botLen);
         final minHeightPx = math.min(leftLen, rightLen);
         final srcScale = math.min(
@@ -365,7 +633,8 @@ class PageDetector {
         );
         final estBubblePx = srcScale * (template.bubbleRadius * 2.0);
 
-        if (areaRatio > bestAttemptAreaRatio) {
+        // Don't display full-screen frame edges as a false yellow preview quad.
+        if (areaRatio < 0.90 && aspectErr <= 0.40 && areaRatio > bestAttemptAreaRatio) {
           bestAttemptAreaRatio = areaRatio;
           bestAttemptAspect = aspect;
           bestAttemptBubblePx = estBubblePx;
@@ -401,82 +670,22 @@ class PageDetector {
             aspectRatio: aspect,
             borderFullyVisible: visible,
             estimatedSourceBubblePx: estBubblePx,
+            isLikelyOuterPaper: isOuterPass,
+            wasRotated90: wasRotated90,
           ),
         );
       }
 
-      if (valid.isEmpty) {
-        final norm = bestAttemptPts == null
-            ? const <Point2D>[]
-            : bestAttemptPts
-                .map((p) => Point2D(p.x / imgW, p.y / imgH))
-                .toList(growable: false);
-        final reason = nearestReject ?? PageRejectReason.noPageBorder;
-        return PageDetectionResult(
-          found: false,
-          rejectReason: reason,
-          message: _rejectMessage(reason),
-          bestQuadNormalized: norm,
-          areaRatio: bestAttemptAreaRatio,
-          aspectRatio: bestAttemptAspect,
-          estimatedSourceBubblePx: bestAttemptBubblePx,
-        );
-      }
-
-      // Sort largest first, then deduplicate inner/outer edges of the same
-      // printed border stroke (> 93% area overlap), while keeping nested
-      // printed-border vs paper-edge candidates separate.
-      valid.sort((a, b) => b.areaRatio.compareTo(a.areaRatio));
-      final distinct = <PageCandidate>[];
-      for (final cand in valid) {
-        var duplicate = false;
-        for (final kept in distinct) {
-          final ratio = cand.areaRatio / kept.areaRatio;
-          final cornerDist = _maxCornerDist(cand.corners, kept.corners);
-          if (ratio > 0.93 && cornerDist < math.min(imgW, imgH) * 0.03) {
-            duplicate = true;
-            break;
-          }
-        }
-        if (!duplicate) {
-          distinct.add(cand);
-        }
-      }
-
-      // If both an outer paper boundary and an inner printed border quad exist
-      // (~72%..93% of outer area, matching (753.5*1094.5)/(832*1172) = 0.845),
-      // place the printed border candidate first!
-      if (distinct.length >= 2) {
-        final outer = distinct[0];
-        final inner = distinct[1];
-        final ratio = inner.areaRatio / outer.areaRatio;
-        if (ratio >= 0.72 && ratio <= 0.93) {
-          distinct[0] = inner;
-          distinct[1] = outer;
-        }
-      }
-
-      final primary = distinct.first;
-      final norm = primary.corners
-          .map((p) => Point2D(p.x / imgW, p.y / imgH))
-          .toList(growable: false);
-
-      return PageDetectionResult(
-        found: true,
-        rejectReason: PageRejectReason.none,
-        message: 'Page detected',
-        candidates: distinct,
-        bestQuadNormalized: norm,
-        areaRatio: primary.areaRatio,
-        aspectRatio: primary.aspectRatio,
-        estimatedSourceBubblePx: primary.estimatedSourceBubblePx,
+      return (
+        valid: valid,
+        uprightQuads: uprightQuads,
+        nearestReject: nearestReject,
+        bestAttemptAreaRatio: bestAttemptAreaRatio,
+        bestAttemptAspect: bestAttemptAspect,
+        bestAttemptBubblePx: bestAttemptBubblePx,
+        bestAttemptPts: bestAttemptPts,
       );
     } finally {
-      resized?.dispose();
-      blurred?.dispose();
-      bin?.dispose();
-      kernel?.dispose();
-      closed?.dispose();
       contours?.dispose();
       hierarchy?.dispose();
     }
@@ -630,12 +839,12 @@ class PageDetector {
         }
       }
 
-      // Clean synthetic/digital PDFs have uniform white paper >= 248 everywhere.
-      if (paperMedian >= 247 && realCameraPaperCount / sampleCount < 0.12) {
+      // Clean synthetic/digital PDFs or uniformly backlit sheets have bright paper everywhere.
+      if (paperMedian >= 245 && realCameraPaperCount / sampleCount < 0.15) {
         return (glareRatio: 0.0, largestBlobRatio: 0.0);
       }
 
-      final glareThresh = math.max(248, math.min(254, paperMedian + 12));
+      final glareThresh = math.max(252, math.min(254, paperMedian + 16));
       const tile = 20;
       var totalTiles = 0;
       var glareTiles = 0;
@@ -786,8 +995,11 @@ class PageDetector {
 }
 
 /// Orders 4 quad vertices clockwise starting at top-left `[TL, TR, BR, BL]`,
-/// and enforces portrait orientation (top/bottom edges <= left/right edges).
-List<Point2D> orderQuadCorners(List<Point2D> quad) {
+/// and optionally enforces portrait orientation (top/bottom edges <= left/right edges).
+List<Point2D> orderQuadCorners(
+  List<Point2D> quad, {
+  bool enforcePortrait = true,
+}) {
   final cx = quad.fold(0.0, (s, p) => s + p.x) / 4.0;
   final cy = quad.fold(0.0, (s, p) => s + p.y) / 4.0;
   final sorted = List<Point2D>.from(quad)
@@ -806,14 +1018,34 @@ List<Point2D> orderQuadCorners(List<Point2D> quad) {
   }
   final ordered = List<Point2D>.generate(4, (i) => sorted[(startIdx + i) % 4]);
 
-  final horiz = ordered[0].distanceTo(ordered[1]) +
-      ordered[2].distanceTo(ordered[3]);
-  final vert = ordered[1].distanceTo(ordered[2]) +
-      ordered[3].distanceTo(ordered[0]);
-  if (horiz > vert * 1.05) {
-    return [ordered[3], ordered[0], ordered[1], ordered[2]];
+  if (enforcePortrait) {
+    final horiz = ordered[0].distanceTo(ordered[1]) +
+        ordered[2].distanceTo(ordered[3]);
+    final vert = ordered[1].distanceTo(ordered[2]) +
+        ordered[3].distanceTo(ordered[0]);
+    if (horiz > vert * 1.05) {
+      return [ordered[3], ordered[0], ordered[1], ordered[2]];
+    }
   }
   return ordered;
+}
+
+bool _pointInConvexQuad(Point2D pt, List<Point2D> quad) {
+  if (quad.length != 4) return false;
+  var sign = 0;
+  for (var i = 0; i < 4; i++) {
+    final a = quad[i];
+    final b = quad[(i + 1) % 4];
+    final cross = (b.x - a.x) * (pt.y - a.y) - (b.y - a.y) * (pt.x - a.x);
+    if (cross.abs() < 1e-6) continue;
+    final s = cross > 0 ? 1 : -1;
+    if (sign == 0) {
+      sign = s;
+    } else if (sign != s) {
+      return false;
+    }
+  }
+  return true;
 }
 
 double quadArea(List<Point2D> pts) {

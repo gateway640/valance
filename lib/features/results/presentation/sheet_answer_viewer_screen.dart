@@ -13,6 +13,7 @@ import '../../../core/layout/sheet_layout.dart';
 import '../../../core/utils/media_store.dart';
 import '../../../core/utils/money_marks.dart';
 import '../../../omr/template/sheet_template.dart';
+import 'widgets/sheet_answer_overlay_view.dart';
 
 /// Loads all data needed to render the answer-overlay sheet viewer.
 final _sheetViewerDataProvider = FutureProvider.autoDispose
@@ -276,22 +277,13 @@ class _SheetAnswerViewerScreenState
                       ),
                     ),
                   Expanded(
-                    child: InteractiveViewer(
-                      minScale: 0.5,
-                      maxScale: 8.0,
-                      child: CustomPaint(
-                        painter: _AnswerOverlayPainter(
-                          image: img,
-                          template: data.template,
-                          answerByQ: data.answerByQ,
-                          keyByQ: data.keyByQ,
-                          flaggedQuestions: data.flaggedQuestions,
-                        ),
-                        child: const SizedBox(
-                          width: double.infinity,
-                          height: double.infinity,
-                        ),
-                      ),
+                    child: SheetAnswerOverlayView(
+                      image: img,
+                      template: data.template,
+                      answerByQ: data.answerByQ,
+                      keyByQ: data.keyByQ,
+                      flaggedQuestions: data.flaggedQuestions,
+                      hasAnswerKey: data.keyByQ.isNotEmpty,
                     ),
                   ),
                 ],
@@ -302,131 +294,6 @@ class _SheetAnswerViewerScreenState
       ),
     );
   }
-}
-
-class _AnswerOverlayPainter extends CustomPainter {
-  const _AnswerOverlayPainter({
-    required this.image,
-    required this.template,
-    required this.answerByQ,
-    required this.keyByQ,
-    required this.flaggedQuestions,
-  });
-
-  final ui.Image image;
-  final SheetTemplate template;
-  final Map<int, List<int>> answerByQ;
-  final Map<int, ({Set<int> opts, bool cancelled})> keyByQ;
-  final Set<int> flaggedQuestions;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final imgW = image.width.toDouble();
-    final imgH = image.height.toDouble();
-    final scaleX = size.width / imgW;
-    final scaleY = size.height / imgH;
-    final fitScale = scaleX < scaleY ? scaleX : scaleY;
-    final drawW = imgW * fitScale;
-    final drawH = imgH * fitScale;
-    final offsetX = (size.width - drawW) / 2;
-    final offsetY = (size.height - drawH) / 2;
-
-    final dst = Rect.fromLTWH(offsetX, offsetY, drawW, drawH);
-    canvas.drawImageRect(
-      image,
-      Rect.fromLTWH(0, 0, imgW, imgH),
-      dst,
-      Paint()..filterQuality = FilterQuality.high,
-    );
-
-    final canonToImgX = imgW / template.canonicalWidth;
-    final canonToImgY = imgH / template.canonicalHeight;
-
-    double toCanvasX(double canonX) => offsetX + canonX * canonToImgX * fitScale;
-    double toCanvasY(double canonY) => offsetY + canonY * canonToImgY * fitScale;
-    final r = template.bubbleRadius *
-        ((canonToImgX + canonToImgY) * 0.5) *
-        fitScale;
-
-    for (final row in template.questions) {
-      final qNum = row.questionNumber;
-      final chosen = answerByQ[qNum] ?? const [];
-      final key = keyByQ[qNum];
-      final isFlagged = flaggedQuestions.contains(qNum);
-
-      for (var optIdx = 0; optIdx < row.centers.length; optIdx++) {
-        final c = row.centers[optIdx];
-        final cx = toCanvasX(c.x);
-        final cy = toCanvasY(c.y);
-
-        final studentChose = chosen.contains(optIdx);
-        final isCorrect =
-            key != null && (key.cancelled || key.opts.contains(optIdx));
-
-        if (!studentChose && !isCorrect) continue;
-
-        Color fillColor;
-        Color strokeColor;
-        String sym;
-
-        if (isFlagged && studentChose) {
-          fillColor = Colors.amber.withValues(alpha: 0.35);
-          strokeColor = Colors.amber.shade400;
-          sym = '?';
-        } else if (key != null && key.cancelled) {
-          fillColor = Colors.green.withValues(alpha: 0.25);
-          strokeColor = Colors.green.shade400;
-          sym = '✓';
-        } else if (studentChose && isCorrect) {
-          fillColor = Colors.green.withValues(alpha: 0.35);
-          strokeColor = Colors.green.shade400;
-          sym = '✓';
-        } else if (studentChose && !isCorrect) {
-          fillColor = Colors.red.withValues(alpha: 0.35);
-          strokeColor = Colors.red.shade400;
-          sym = '✗';
-        } else {
-          fillColor = Colors.blue.withValues(alpha: 0.20);
-          strokeColor = Colors.blue.shade300;
-          sym = '→';
-        }
-
-        final fillPaint = Paint()
-          ..color = fillColor
-          ..style = PaintingStyle.fill;
-        final strokePaint = Paint()
-          ..color = strokeColor
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = (r * 0.18).clamp(1.0, 3.0);
-
-        canvas.drawCircle(Offset(cx, cy), r * 0.85, fillPaint);
-        canvas.drawCircle(Offset(cx, cy), r * 0.85, strokePaint);
-
-        final tp = TextPainter(
-          text: TextSpan(
-            text: sym,
-            style: TextStyle(
-              color: strokeColor,
-              fontSize: (r * 0.9).clamp(6.0, 16.0),
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        tp.paint(
-          canvas,
-          Offset(cx - tp.width / 2, cy - tp.height / 2),
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _AnswerOverlayPainter old) =>
-      image != old.image ||
-      answerByQ != old.answerByQ ||
-      keyByQ != old.keyByQ ||
-      flaggedQuestions != old.flaggedQuestions;
 }
 
 class _LegendDot extends StatelessWidget {

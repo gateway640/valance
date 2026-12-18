@@ -106,15 +106,15 @@ class ScanResult {
 class OmrScanOptions {
   const OmrScanOptions({
     this.minAreaRatio = 0.40,
-    this.aspectTolerance = 0.06,
+    this.aspectTolerance = 0.22,
     this.maxEdgeSkewRatio = 1.65,
-    this.minSourceBubblePx = 14.0,
+    this.minSourceBubblePx = 9.0,
     this.minWarpedBubblePx = 20.0,
-    this.minBlurVariance = 45.0,
-    this.maxGlareRatio = 0.04,
-    this.maxLargestGlareBlobRatio = 0.025,
+    this.minBlurVariance = 16.0,
+    this.maxGlareRatio = 0.08,
+    this.maxLargestGlareBlobRatio = 0.05,
     this.ruleLineToleranceCanonPx = 2.5,
-    this.minSheetSeparation = 0.35,
+    this.minSheetSeparation = 0.30,
     this.requireMarkContrast = true,
     this.includeWarpedGrayBytes = false,
     this.encodeWarpedPng = true,
@@ -231,7 +231,9 @@ class OmrEngine {
     }
 
     // Stage 3 & 4: warp + 180° orientation check + rule-line projection verification.
-    // Try up to top 2 nested candidates (e.g. printed border vs outer paper edge).
+    // Try up to top 3 candidates, testing both inner printed-border mapping and
+    // outer A4 paper + inner-border snap mapping so photos on dark desks/screens
+    // align just as precisely as printed borders.
     cv.Mat? warped;
     cv.Mat? fallbackWarped;
     PageCandidate? acceptedCandidate;
@@ -239,43 +241,50 @@ class OmrEngine {
     AlignmentVerificationResult? verRes;
     var rotated180 = false;
     var fallbackRotated180 = false;
-    final tryCount = math.min(2, det.candidates.length);
+    final tryCount = math.min(4, det.candidates.length);
 
     for (var i = 0; i < tryCount; i++) {
       final cand = det.candidates[i];
-      final res = aligner.warpAndOrient(
-        gray,
-        cand.corners,
-        template,
-        verifier: verifier,
-      );
-      final candBytes =
-          res.warped.isContinuous ? res.warped.data : copyContiguous(res.warped);
-      final v = verifier.verify(
-        warpedGray: candBytes,
-        width: template.warpedWidth,
-        height: template.warpedHeight,
-        template: template,
-      );
-      if (v.passed) {
-        fallbackWarped?.dispose();
-        fallbackWarped = null;
-        warped = res.warped;
-        rotated180 = res.rotated180;
-        acceptedCandidate = cand;
-        verRes = v;
-        break;
-      } else {
-        verRes ??= v;
-        acceptedCandidate ??= cand;
-        if (fallbackWarped == null) {
-          fallbackWarped = res.warped;
-          fallbackCandidate = cand;
-          fallbackRotated180 = res.rotated180;
+      final outerModes = cand.isLikelyOuterPaper
+          ? const [true, false]
+          : const [false, true];
+      for (final mapOuter in outerModes) {
+        final res = aligner.warpAndOrient(
+          gray,
+          cand.corners,
+          template,
+          verifier: verifier,
+          mapOuterPaper: mapOuter,
+        );
+        final candBytes =
+            res.warped.isContinuous ? res.warped.data : copyContiguous(res.warped);
+        final v = verifier.verify(
+          warpedGray: candBytes,
+          width: template.warpedWidth,
+          height: template.warpedHeight,
+          template: template,
+        );
+        if (v.passed) {
+          fallbackWarped?.dispose();
+          fallbackWarped = null;
+          warped = res.warped;
+          rotated180 = res.rotated180;
+          acceptedCandidate = cand;
+          verRes = v;
+          break;
         } else {
-          res.warped.dispose();
+          verRes ??= v;
+          acceptedCandidate ??= cand;
+          if (fallbackWarped == null) {
+            fallbackWarped = res.warped;
+            fallbackCandidate = cand;
+            fallbackRotated180 = res.rotated180;
+          } else {
+            res.warped.dispose();
+          }
         }
       }
+      if (warped != null) break;
     }
 
     if (warped == null || verRes == null || !verRes.passed) {

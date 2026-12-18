@@ -38,17 +38,19 @@ class HomographyAligner {
   final int minBlockMatches;
 
   /// Stage 3: warps [gray] so [corners] (`TL, TR, BR, BL`) map to
-  /// `template.border * template.scale` on a `(warpedWidth × warpedHeight)`
-  /// canvas. Tests both 0° and 180° rotations and returns the upright Mat
-  /// (`CV_8UC1`). Caller must dispose the returned Mat.
+  /// `template.border * template.scale` (or `template.outerPaperRect * s` when
+  /// [mapOuterPaper] is true, followed by inner printed-border edge snapping) on
+  /// a `(warpedWidth × warpedHeight)` canvas. Tests both 0° and 180° rotations
+  /// and returns the upright Mat (`CV_8UC1`). Caller must dispose the returned Mat.
   ({cv.Mat warped, bool rotated180}) warpAndOrient(
     cv.Mat gray,
     List<Point2D> corners,
     SheetTemplate template, {
     AlignmentVerifier verifier = const AlignmentVerifier(),
+    bool mapOuterPaper = false,
   }) {
     final s = template.scale;
-    final b = template.border;
+    final b = mapOuterPaper ? template.outerPaperRect : template.border;
     final dstW = template.warpedWidth;
     final dstH = template.warpedHeight;
 
@@ -97,19 +99,29 @@ class HomographyAligner {
         verifier,
       );
 
-      if (score180 > score0) {
+      final bool rotated180 = score180 > score0;
+      cv.Mat chosen;
+      if (rotated180) {
         warped0.dispose();
         warped0 = null;
-        final out = warped180;
+        chosen = warped180;
         warped180 = null;
-        return (warped: out, rotated180: true);
       } else {
         warped180.dispose();
         warped180 = null;
-        final out = warped0;
+        chosen = warped0;
         warped0 = null;
-        return (warped: out, rotated180: false);
       }
+
+      if (mapOuterPaper) {
+        final snapped = _snapInnerPrintedBorder(chosen, template) ??
+            _snapByRuleLinesIfValid(chosen, template);
+        if (snapped != null) {
+          chosen.dispose();
+          return (warped: snapped, rotated180: rotated180);
+        }
+      }
+      return (warped: chosen, rotated180: rotated180);
     } finally {
       srcVec.dispose();
       dstVec.dispose();
@@ -117,6 +129,321 @@ class HomographyAligner {
       warped0?.dispose();
       warped180?.dispose();
     }
+  }
+
+  /// Refines an A4 outer-paper warp by finding the 4 thin printed border lines
+  /// near `template.border` (`±12 canon px`) and snapping them onto exact
+  /// `template.border * scale`. Returns null if border lines are ambiguous.
+  cv.Mat? _snapInnerPrintedBorder(cv.Mat warpedOuter, SheetTemplate template) {
+    final s = template.scale;
+    final b = template.border;
+    final w = warpedOuter.cols;
+    final h = warpedOuter.rows;
+    final bytes =
+        warpedOuter.isContinuous ? warpedOuter.data : copyContiguous(warpedOuter);
+
+    final searchPx = math.max(4, (9.0 * s).round());
+    final bgOff = math.max(4, (4.5 * s).round());
+
+    final top = _findHorizontalBorderEdge(
+      bytes,
+      w,
+      h,
+      expectedY: b.top * s,
+      xStart: ((b.left + 35.0) * s).round().clamp(0, w - 2),
+      xEnd: ((b.right - 35.0) * s).round().clamp(1, w),
+      searchPx: searchPx,
+      bgOffsetMag: bgOff,
+    );
+    final bottom = _findHorizontalBorderEdge(
+      bytes,
+      w,
+      h,
+      expectedY: b.bottom * s,
+      xStart: ((b.left + 35.0) * s).round().clamp(0, w - 2),
+      xEnd: ((b.right - 35.0) * s).round().clamp(1, w),
+      searchPx: searchPx,
+      bgOffsetMag: bgOff,
+    );
+    final left = _findVerticalBorderEdge(
+      bytes,
+      w,
+      h,
+      expectedX: b.left * s,
+      yStart: ((b.top + 35.0) * s).round().clamp(0, h - 2),
+      yEnd: ((b.bottom - 35.0) * s).round().clamp(1, h),
+      searchPx: searchPx,
+      bgOffsetMag: bgOff,
+    );
+    final right = _findVerticalBorderEdge(
+      bytes,
+      w,
+      h,
+      expectedX: b.right * s,
+      yStart: ((b.top + 35.0) * s).round().clamp(0, h - 2),
+      yEnd: ((b.bottom - 35.0) * s).round().clamp(1, h),
+      searchPx: searchPx,
+      bgOffsetMag: bgOff,
+    );
+
+    if (top == null && bottom == null && left == null && right == null) {
+      return null;
+    }
+    final expW = b.width * s;
+    final expH = b.height * s;
+    final snapY = top != null &&
+        bottom != null &&
+        ((bottom - top) - expH).abs() <= expH * 0.05;
+    final snapX = left != null &&
+        right != null &&
+        ((right - left) - expW).abs() <= expW * 0.05;
+    if (!snapY && !snapX) {
+      return null;
+    }
+
+    final srcL = snapX ? left : b.left * s;
+    final srcR = snapX ? right : b.right * s;
+    final srcT = snapY ? top : b.top * s;
+    final srcB = snapY ? bottom : b.bottom * s;
+
+    final srcVec = cv.VecPoint2f.fromList([
+      cv.Point2f(srcL, srcT),
+      cv.Point2f(srcR, srcT),
+      cv.Point2f(srcR, srcB),
+      cv.Point2f(srcL, srcB),
+    ]);
+    final dstVec = cv.VecPoint2f.fromList([
+      cv.Point2f(b.left * s, b.top * s),
+      cv.Point2f(b.right * s, b.top * s),
+      cv.Point2f(b.right * s, b.bottom * s),
+      cv.Point2f(b.left * s, b.bottom * s),
+    ]);
+    cv.Mat? hSnap;
+    try {
+      hSnap = cv.getPerspectiveTransform2f(srcVec, dstVec);
+      return cv.warpPerspective(
+        warpedOuter,
+        hSnap,
+        (w, h),
+        flags: cv.INTER_LINEAR,
+        borderMode: cv.BORDER_REPLICATE,
+      );
+    } finally {
+      srcVec.dispose();
+      dstVec.dispose();
+      hSnap?.dispose();
+    }
+  }
+
+  /// Fallback geometric registration for outer-paper warps when printed outer
+  /// borders are hairline-faint or cropped by print margins: fits a constrained
+  /// linear vertical scale+shift across all full-width horizontal rule lines
+  /// (`153..387`) only when every line has high coverage (`>= 0.65`), lies
+  /// within `±5.5` canon px, and agrees linearly within `<= 1.0` canon px.
+  cv.Mat? _snapByRuleLinesIfValid(cv.Mat warpedOuter, SheetTemplate template) {
+    if (template.verificationRuleLinesY.length < 3) return null;
+    final w = warpedOuter.cols;
+    final h = warpedOuter.rows;
+    final s = template.scale;
+    final bytes =
+        warpedOuter.isContinuous ? warpedOuter.data : copyContiguous(warpedOuter);
+
+    final probe = const AlignmentVerifier(
+      toleranceCanonPx: 5.5,
+      searchWindowCanonPx: 5.5,
+      minLineCoverage: 0.65,
+    ).verify(
+      warpedGray: bytes,
+      width: w,
+      height: h,
+      template: template,
+    );
+    if (!probe.passed) return null;
+    if (probe.maxAbsOffsetCanonPx <= 0.35) return null;
+
+    final checks = probe.lineChecks;
+    final n = checks.length;
+    var meanX = 0.0;
+    var meanY = 0.0;
+    for (final c in checks) {
+      meanX += c.expectedWarpedY;
+      meanY += c.detectedWarpedY;
+    }
+    meanX /= n;
+    meanY /= n;
+
+    var sxx = 0.0;
+    var sxy = 0.0;
+    for (final c in checks) {
+      final dx = c.expectedWarpedY - meanX;
+      final dy = c.detectedWarpedY - meanY;
+      sxx += dx * dx;
+      sxy += dx * dy;
+    }
+    if (sxx < 1.0) return null;
+
+    final slope = sxy / sxx;
+    final intercept = meanY - slope * meanX;
+    if ((slope - 1.0).abs() > 0.025) return null;
+
+    final midShiftCanon =
+        ((slope * (h * 0.5) + intercept) - (h * 0.5)).abs() / s;
+    if (midShiftCanon > 5.0) return null;
+
+    for (final c in checks) {
+      final pred = slope * c.expectedWarpedY + intercept;
+      if ((c.detectedWarpedY - pred).abs() / s > 1.0) return null;
+    }
+
+    final srcY0 = intercept;
+    final srcYh = slope * h + intercept;
+    final srcVec = cv.VecPoint2f.fromList([
+      cv.Point2f(0.0, srcY0),
+      cv.Point2f(w.toDouble(), srcY0),
+      cv.Point2f(w.toDouble(), srcYh),
+      cv.Point2f(0.0, srcYh),
+    ]);
+    final dstVec = cv.VecPoint2f.fromList([
+      cv.Point2f(0.0, 0.0),
+      cv.Point2f(w.toDouble(), 0.0),
+      cv.Point2f(w.toDouble(), h.toDouble()),
+      cv.Point2f(0.0, h.toDouble()),
+    ]);
+    cv.Mat? hSnap;
+    try {
+      hSnap = cv.getPerspectiveTransform2f(srcVec, dstVec);
+      return cv.warpPerspective(
+        warpedOuter,
+        hSnap,
+        (w, h),
+        flags: cv.INTER_LINEAR,
+        borderMode: cv.BORDER_REPLICATE,
+      );
+    } finally {
+      srcVec.dispose();
+      dstVec.dispose();
+      hSnap?.dispose();
+    }
+  }
+
+  static double? _findHorizontalBorderEdge(
+    Uint8List gray,
+    int w,
+    int h, {
+    required double expectedY,
+    required int xStart,
+    required int xEnd,
+    required int searchPx,
+    required int bgOffsetMag,
+  }) {
+    final yMin = math.max(bgOffsetMag, expectedY.round() - searchPx);
+    final yMax = math.min(h - 1 - bgOffsetMag, expectedY.round() + searchPx);
+    if (xEnd <= xStart || yMax < yMin) return null;
+    final step = math.max(1, (xEnd - xStart) ~/ 180);
+
+    var bestY = -1;
+    var bestScore = 0.0;
+    var bestCov = 0.0;
+    for (var y = yMin; y <= yMax; y++) {
+      final rowOff = y * w;
+      final bgOffA = (y - bgOffsetMag) * w;
+      final bgOffB = (y + bgOffsetMag) * w;
+      final qHits = [0, 0, 0, 0];
+      final qTot = [0, 0, 0, 0];
+      var hits = 0;
+      var tot = 0;
+      var contrastSum = 0.0;
+      for (var x = xStart; x < xEnd; x += step) {
+        final q = (((x - xStart) * 4) ~/ (xEnd - xStart)).clamp(0, 3);
+        tot++;
+        qTot[q]++;
+        final v = gray[rowOff + x];
+        final bgA = gray[bgOffA + x];
+        final bgB = gray[bgOffB + x];
+        final localBg = (bgA + bgB) * 0.5;
+        if (bgA > 60 && bgB > 60 && (localBg - v >= 7.0 || v < localBg * 0.955)) {
+          hits++;
+          qHits[q]++;
+          contrastSum += localBg - v;
+        }
+      }
+      if (tot == 0) continue;
+      final cov = hits / tot;
+      var minQCov = 1.0;
+      for (var q = 0; q < 4; q++) {
+        if (qTot[q] > 0) {
+          final qc = qHits[q] / qTot[q];
+          if (qc < minQCov) minQCov = qc;
+        }
+      }
+      if (cov < 0.55 || minQCov < 0.35) continue;
+      final score = cov + (contrastSum / tot) * 0.01;
+      if (score > bestScore) {
+        bestScore = score;
+        bestCov = cov;
+        bestY = y;
+      }
+    }
+    return (bestY >= 0 && bestCov >= 0.55) ? bestY.toDouble() : null;
+  }
+
+  static double? _findVerticalBorderEdge(
+    Uint8List gray,
+    int w,
+    int h, {
+    required double expectedX,
+    required int yStart,
+    required int yEnd,
+    required int searchPx,
+    required int bgOffsetMag,
+  }) {
+    final xMin = math.max(bgOffsetMag, expectedX.round() - searchPx);
+    final xMax = math.min(w - 1 - bgOffsetMag, expectedX.round() + searchPx);
+    if (yEnd <= yStart || xMax < xMin) return null;
+    final step = math.max(1, (yEnd - yStart) ~/ 180);
+
+    var bestX = -1;
+    var bestScore = 0.0;
+    var bestCov = 0.0;
+    for (var x = xMin; x <= xMax; x++) {
+      final qHits = [0, 0, 0, 0];
+      final qTot = [0, 0, 0, 0];
+      var hits = 0;
+      var tot = 0;
+      var contrastSum = 0.0;
+      for (var y = yStart; y < yEnd; y += step) {
+        final q = (((y - yStart) * 4) ~/ (yEnd - yStart)).clamp(0, 3);
+        tot++;
+        qTot[q]++;
+        final rowOff = y * w;
+        final v = gray[rowOff + x];
+        final bgA = gray[rowOff + x - bgOffsetMag];
+        final bgB = gray[rowOff + x + bgOffsetMag];
+        final localBg = (bgA + bgB) * 0.5;
+        if (bgA > 60 && bgB > 60 && (localBg - v >= 7.0 || v < localBg * 0.955)) {
+          hits++;
+          qHits[q]++;
+          contrastSum += localBg - v;
+        }
+      }
+      if (tot == 0) continue;
+      final cov = hits / tot;
+      var minQCov = 1.0;
+      for (var q = 0; q < 4; q++) {
+        if (qTot[q] > 0) {
+          final qc = qHits[q] / qTot[q];
+          if (qc < minQCov) minQCov = qc;
+        }
+      }
+      if (cov < 0.55 || minQCov < 0.35) continue;
+      final score = cov + (contrastSum / tot) * 0.01;
+      if (score > bestScore) {
+        bestScore = score;
+        bestCov = cov;
+        bestX = x;
+      }
+    }
+    return (bestX >= 0 && bestCov >= 0.55) ? bestX.toDouble() : null;
   }
 
   /// Combines header-text + QR/barcode ink density with top rule-line

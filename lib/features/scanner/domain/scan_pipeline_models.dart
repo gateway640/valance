@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../../../core/layout/sheet_layout.dart';
 import '../../../core/scoring/bubble_classifier.dart';
 import '../../../core/utils/code_codec.dart';
+import '../../../omr/template/sheet_template.dart' show Point2D;
 
 /// Frame-level outcome from the OMR pipeline (Stages 0–9).
 enum ScanPipelineStatus {
@@ -78,6 +79,7 @@ class OmrFrameResult {
     this.rawBarcodeText,
     this.setClassification,
     this.questions = const [],
+    this.refinedCentersByQuestion = const {},
     this.warpedGrayBytes,
     this.warpedPngBytes,
     this.alignedOverlayPngBytes,
@@ -105,6 +107,7 @@ class OmrFrameResult {
   final String? rawBarcodeText;
   final SetClassification? setClassification;
   final List<QuestionClassification> questions;
+  final Map<int, List<Point2D>> refinedCentersByQuestion;
 
   /// Canonical `832·s × 1172·s` grayscale bytes (`1` byte per pixel).
   final Uint8List? warpedGrayBytes;

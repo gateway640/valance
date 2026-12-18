@@ -448,6 +448,7 @@ class OmrCvWorker {
         cvElapsedMs: sw.elapsedMilliseconds,
         setClassification: setClass,
         questions: questions,
+        refinedCentersByQuestion: scanRes.refinedCentersByQuestion,
         warpedGrayBytes: scanRes.warpedGrayBytes,
         warpedPngBytes: scanRes.warpedPngBytes,
         alignedOverlayPngBytes: scanRes.alignedOverlayPngBytes,

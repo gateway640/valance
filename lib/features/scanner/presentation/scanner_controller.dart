@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import '../../../app/providers.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/layout/sheet_layout.dart';
+import '../../../core/scoring/exam_scorer.dart';
 import '../../../core/scoring/omr_thresholds.dart';
 import '../data/scan_repository.dart';
 import '../domain/omr_frame_processor.dart';
@@ -163,6 +165,22 @@ class ScannerController extends Notifier<AsyncValue<void>> {
         );
   }
 
+  Future<void> correctQuestionAnswer({
+    required Exam exam,
+    required int scanId,
+    required int questionNumber,
+    required List<int> finalOptions,
+    String? resolvedStatus,
+  }) {
+    return ref.read(scanRepositoryProvider).updateAnswerForQuestion(
+          exam: exam,
+          scanId: scanId,
+          questionNumber: questionNumber,
+          finalOptions: finalOptions,
+          resolvedStatus: resolvedStatus,
+        );
+  }
+
   Future<void> correctSetLabel({
     required Exam exam,
     required int scanId,
@@ -177,6 +195,41 @@ class ScannerController extends Notifier<AsyncValue<void>> {
 
   Future<void> undoScan(Exam exam, int scanId) {
     return ref.read(scanRepositoryProvider).deleteScan(exam, scanId);
+  }
+
+  /// Loads saved answer keys (keyed by setName `'none'`, `'A'`, ...) and
+  /// section marking rules for instant grading overlays right after scan/upload.
+  Future<({
+    Map<String, Map<int, ({Set<int> opts, bool cancelled})>> keysBySet,
+    List<SectionMarkingSpec> sections,
+  })> loadExamGradingContext(int examId) async {
+    final keyRows = await ref.read(scanRepositoryProvider).getAnswerKeys(examId);
+    final secRows = await ref.read(examRepositoryProvider).getSections(examId);
+
+    final keysBySet = <String, Map<int, ({Set<int> opts, bool cancelled})>>{};
+    for (final k in keyRows) {
+      final opts = (jsonDecode(k.correctOptions) as List)
+          .map((e) => (e as num).toInt())
+          .toSet();
+      keysBySet.putIfAbsent(k.setName, () => {})[k.question] = (
+        opts: opts,
+        cancelled: k.cancelled,
+      );
+    }
+
+    final sections = secRows
+        .map(
+          (s) => SectionMarkingSpec(
+            name: s.name,
+            fromQ: s.fromQ,
+            toQ: s.toQ,
+            marksCorrectHundredths: s.marksCorrect,
+            marksNegativeHundredths: s.marksNegative,
+          ),
+        )
+        .toList(growable: false);
+
+    return (keysBySet: keysBySet, sections: sections);
   }
 }
 

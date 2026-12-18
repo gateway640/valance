@@ -442,6 +442,31 @@ class ScanRepository {
     await _examRepo.recalculateAllResults(exam.id);
   }
 
+  /// Resolves or corrects an answer by `(scanId, questionNumber)` directly
+  /// when tapping a question row on the cropped sheet overlay.
+  Future<void> updateAnswerForQuestion({
+    required Exam exam,
+    required int scanId,
+    required int questionNumber,
+    required List<int> finalOptions,
+    String? resolvedStatus,
+  }) async {
+    final row = await (_db.select(_db.answers)
+          ..where(
+            (t) =>
+                t.scanId.equals(scanId) & t.question.equals(questionNumber),
+          ))
+        .getSingleOrNull();
+    if (row == null) return;
+    await updateAnswerFinalOptions(
+      exam: exam,
+      scanId: scanId,
+      answerId: row.id,
+      finalOptions: finalOptions,
+      resolvedStatus: resolvedStatus,
+    );
+  }
+
   /// Resolves or changes the set label (A-D) for a scan during Review.
   Future<void> updateScanSetLabel({
     required Exam exam,

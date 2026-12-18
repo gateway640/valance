@@ -144,6 +144,7 @@ class OmrFrameProcessor {
         processingMs: totalSw.elapsedMilliseconds,
         setClassification: cvRes.setClassification,
         questions: cvRes.questions,
+        refinedCentersByQuestion: cvRes.refinedCentersByQuestion,
         warpedGrayBytes: warpedGray,
         warpedPngBytes: cvRes.warpedPngBytes,
         alignedOverlayPngBytes: cvRes.alignedOverlayPngBytes,
@@ -174,6 +175,7 @@ class OmrFrameProcessor {
         rawBarcodeText: barcode.text,
         setClassification: cvRes.setClassification,
         questions: cvRes.questions,
+        refinedCentersByQuestion: cvRes.refinedCentersByQuestion,
         warpedGrayBytes: warpedGray,
         warpedPngBytes: cvRes.warpedPngBytes,
         alignedOverlayPngBytes: cvRes.alignedOverlayPngBytes,
@@ -237,6 +239,7 @@ class OmrFrameProcessor {
       rawBarcodeText: barcode.text,
       setClassification: cvRes.setClassification,
       questions: mappedQuestions,
+      refinedCentersByQuestion: cvRes.refinedCentersByQuestion,
       warpedGrayBytes: warpedGray,
       warpedPngBytes: cvRes.warpedPngBytes,
       alignedOverlayPngBytes: cvRes.alignedOverlayPngBytes,
@@ -300,42 +303,53 @@ class OmrFrameProcessor {
       ),
     );
 
-    final primary = await readerPrimary.readPixels(
-      PixelBuffer(
-        warpedGray,
-        width: w,
-        height: h,
-        layout: PixelLayout.luminance,
-        crop: cropRect,
-      ),
-    );
-    if (primary != null && primary.isValid) {
-      return primary;
-    }
+    try {
+      final primary = await readerPrimary.readPixels(
+        PixelBuffer(
+          warpedGray,
+          width: w,
+          height: h,
+          layout: PixelLayout.luminance,
+          crop: cropRect,
+        ),
+      );
+      if (primary != null && primary.isValid) {
+        return primary;
+      }
 
-    const fallbackReader = BarcodeReader(
-      formats: {BarcodeFormat.qrCode, BarcodeFormat.code128},
-      options: ReaderOptions(
-        tryHarder: true,
-        tryRotate: true,
-        tryInvert: false,
-        tryDownscale: true,
-        tryDenoise: true,
-      ),
-    );
-    final headerBandH = (template.verificationRuleLinesY.isNotEmpty
-            ? template.verificationRuleLinesY.first + 40.0
-            : 250.0) *
-        s;
-    return fallbackReader.readPixels(
-      PixelBuffer(
-        warpedGray,
-        width: w,
-        height: h,
-        layout: PixelLayout.luminance,
-        crop: Rect.fromLTWH(0, 0, w.toDouble(), headerBandH.clamp(100.0, h.toDouble())),
-      ),
-    );
+      const fallbackReader = BarcodeReader(
+        formats: {BarcodeFormat.qrCode, BarcodeFormat.code128},
+        options: ReaderOptions(
+          tryHarder: true,
+          tryRotate: true,
+          tryInvert: false,
+          tryDownscale: true,
+          tryDenoise: true,
+        ),
+      );
+      final headerBandH = (template.verificationRuleLinesY.isNotEmpty
+              ? template.verificationRuleLinesY.first + 40.0
+              : 250.0) *
+          s;
+      return await fallbackReader.readPixels(
+        PixelBuffer(
+          warpedGray,
+          width: w,
+          height: h,
+          layout: PixelLayout.luminance,
+          crop: Rect.fromLTWH(
+            0,
+            0,
+            w.toDouble(),
+            headerBandH.clamp(100.0, h.toDouble()),
+          ),
+        ),
+      );
+    } catch (_) {
+      // Desktop headless tests or devices lacking native ZXing libs safely
+      // fall through to manual student selection without blocking OMR grading.
+      return null;
+    }
   }
 
   Future<Uint8List> encodeGrayToPng(

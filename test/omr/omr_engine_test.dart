@@ -25,6 +25,9 @@ Uint8List _buildSyntheticNri160Sheet({
   bool wrongAspect = false,
   bool shiftRuleLines = false,
   bool paleMarksOnly = false,
+  bool faintBrokenBorder = false,
+  bool tiltedMonitorCamera = false,
+  int? downscaleToWidth,
   int? jpegQuality,
 }) {
   final tmpl = SheetTemplate.nri160(scale: 2.0);
@@ -46,8 +49,8 @@ Uint8List _buildSyntheticNri160Sheet({
         (b.width * s).round(),
         (b.height * s).round(),
       ),
-      cv.Scalar.all(115),
-      thickness: 3,
+      cv.Scalar.all(faintBrokenBorder ? 205 : 115),
+      thickness: faintBrokenBorder ? 1 : 3,
     );
 
     // 2. Horizontal rule lines at 153, 246.5, 343.5, 387
@@ -225,12 +228,32 @@ Uint8List _buildSyntheticNri160Sheet({
         // Embed inside slightly larger neutral desk canvas so page contour sits nicely >= 55% of frame
         final padW = (w * 1.24).round();
         final padH = (h * 1.24).round();
-        final framed = cv.Mat.fromScalar(padH, padW, cv.MatType.CV_8UC1, cv.Scalar.all(85));
+        final framed = cv.Mat.fromScalar(
+          padH,
+          padW,
+          cv.MatType.CV_8UC1,
+          cv.Scalar.all(tiltedMonitorCamera ? 32 : 85),
+        );
         final dx = (padW - w) ~/ 2;
         final dy = (padH - h) ~/ 2;
         final roi = framed.region(cv.Rect(dx, dy, w, h));
         out.copyTo(roi);
         roi.dispose();
+        if (tiltedMonitorCamera) {
+          // Simulate small white sticky notes / desk items right below the sheet
+          for (var k = 0; k < 4; k++) {
+            final nx = dx + 20 + k * 95;
+            final ny = dy + h + 18;
+            if (ny + 55 < padH) {
+              cv.rectangle(
+                framed,
+                cv.Rect(nx, ny, 60, 50),
+                cv.Scalar.all(210),
+                thickness: -1,
+              );
+            }
+          }
+        }
         out.dispose();
         out = framed;
       }
@@ -314,6 +337,46 @@ Uint8List _buildSyntheticNri160Sheet({
         );
       }
 
+      if (tiltedMonitorCamera) {
+        final ow = out.cols.toDouble();
+        final oh = out.rows.toDouble();
+        final src = cv.VecPoint2f.fromList([
+          cv.Point2f(0, 0),
+          cv.Point2f(ow, 0),
+          cv.Point2f(ow, oh),
+          cv.Point2f(0, oh),
+        ]);
+        final dst = cv.VecPoint2f.fromList([
+          cv.Point2f(ow * 0.03, oh * 0.03),
+          cv.Point2f(ow * 0.97, oh * 0.05),
+          cv.Point2f(ow * 0.91, oh * 0.87),
+          cv.Point2f(ow * 0.09, oh * 0.85),
+        ]);
+        final hm = cv.getPerspectiveTransform2f(src, dst);
+        final persp = cv.warpPerspective(
+          out,
+          hm,
+          (out.cols, out.rows),
+          borderValue: cv.Scalar.all(32),
+        );
+        src.dispose();
+        dst.dispose();
+        hm.dispose();
+        out.dispose();
+        out = persp;
+      }
+
+      if (downscaleToWidth != null && out.cols > downscaleToWidth) {
+        final scaleDown = downscaleToWidth / out.cols;
+        final resized = cv.resize(
+          out,
+          (downscaleToWidth, (out.rows * scaleDown).round()),
+          interpolation: cv.INTER_AREA,
+        );
+        out.dispose();
+        out = resized;
+      }
+
       if (applyHeavyBlur) {
         final blurred = cv.gaussianBlur(out, (35, 35), 11.0);
         out.dispose();
@@ -394,6 +457,16 @@ void main() {
           applyShadowGradient: true,
           applyCurlShift: true,
           jpegQuality: 40,
+        ),
+      ),
+      (
+        name: 'dark_desk_faint_border_tilted_720p',
+        bytes: _buildSyntheticNri160Sheet(
+          filledAnswers: baseAnswers,
+          faintBrokenBorder: true,
+          tiltedMonitorCamera: true,
+          downscaleToWidth: 720,
+          jpegQuality: 78,
         ),
       ),
     ];

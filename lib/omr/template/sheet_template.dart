@@ -169,6 +169,17 @@ class SheetTemplate {
   double get scaledBubbleRadius => bubbleRadius * scale;
   double get borderAspectRatio => border.width / border.height;
 
+  /// Canonical outer A4 paper bounds (`210 × 297 mm` corresponding to the
+  /// printed border `10..200 × 10..286 mm`). Used when contour detection
+  /// locks onto the physical white paper sheet boundary against a dark desk
+  /// or monitor instead of the hairline inner border.
+  Rect2D get outerPaperRect => Rect2D.fromLTRB(
+        border.left - border.width * (10.0 / 190.0),
+        border.top - border.height * (10.0 / 276.0),
+        border.right + border.width * (10.0 / 190.0),
+        border.bottom + border.height * (11.0 / 276.0),
+      );
+
   /// Returns the question index helper matching `block = (q-1) ~/ 30, row = (q-1) % 30`
   /// on standard 30-row blocks (and generally the matching block for any layout).
   TemplateQuestion? questionByNumber(int q) {

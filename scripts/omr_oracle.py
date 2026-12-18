@@ -28,7 +28,7 @@ def load_template(template_path: Path | None = None) -> dict[str, Any]:
     return json.loads(template_path.read_text(encoding="utf-8"))
 
 
-def order_quad_corners(pts: np.ndarray) -> np.ndarray:
+def order_quad_corners(pts: np.ndarray, enforce_portrait: bool = True) -> np.ndarray:
     cx, cy = np.mean(pts, axis=0)
     angles = np.arctan2(pts[:, 1] - cy, pts[:, 0] - cx)
     sorted_pts = pts[np.argsort(angles)]
@@ -36,11 +36,28 @@ def order_quad_corners(pts: np.ndarray) -> np.ndarray:
     start_idx = int(np.argmin(sums))
     ordered = np.roll(sorted_pts, -start_idx, axis=0).astype(np.float32)
 
-    horiz = np.linalg.norm(ordered[0] - ordered[1]) + np.linalg.norm(ordered[2] - ordered[3])
-    vert = np.linalg.norm(ordered[1] - ordered[2]) + np.linalg.norm(ordered[3] - ordered[0])
-    if horiz > vert * 1.05:
-        ordered = np.array([ordered[3], ordered[0], ordered[1], ordered[2]], dtype=np.float32)
+    if enforce_portrait:
+        horiz = np.linalg.norm(ordered[0] - ordered[1]) + np.linalg.norm(ordered[2] - ordered[3])
+        vert = np.linalg.norm(ordered[1] - ordered[2]) + np.linalg.norm(ordered[3] - ordered[0])
+        if horiz > vert * 1.05:
+            ordered = np.array([ordered[3], ordered[0], ordered[1], ordered[2]], dtype=np.float32)
     return ordered
+
+
+def _point_in_convex_quad(pt: tuple[float, float], quad: np.ndarray) -> bool:
+    sign = 0
+    for i in range(4):
+        a = quad[i]
+        b = quad[(i + 1) % 4]
+        cross = float((b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0]))
+        if abs(cross) < 1e-6:
+            continue
+        s = 1 if cross > 0 else -1
+        if sign == 0:
+            sign = s
+        elif sign != s:
+            return False
+    return True
 
 
 def quad_area(pts: np.ndarray) -> float:
@@ -49,34 +66,20 @@ def quad_area(pts: np.ndarray) -> float:
     return float(0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
 
 
-def detect_page(
-    gray: np.ndarray,
+def _extract_quads_from_binary(
+    binary: np.ndarray,
+    contour_mode: int,
+    is_outer_pass: bool,
+    img_w: int,
+    img_h: int,
+    det_scale: float,
     tmpl: dict[str, Any],
-    min_area_ratio: float = 0.40,
-    aspect_tol: float = 0.06,
-    max_skew: float = 1.65,
-    min_src_bubble_px: float = 14.0,
-) -> tuple[bool, list[np.ndarray], str, dict[str, float]]:
-    img_h, img_w = gray.shape[:2]
-    max_dim = max(img_w, img_h)
-    det_scale = 1000.0 / max_dim if max_dim > 1000 else 1.0
-    work = (
-        cv2.resize(gray, (max(64, int(round(img_w * det_scale))), max(64, int(round(img_h * det_scale)))), interpolation=cv2.INTER_AREA)
-        if det_scale < 1.0
-        else gray
-    )
-    det_h, det_w = work.shape[:2]
-    block_size = int(np.clip(round(min(det_w, det_h) / 20.0), 21, 75)) | 1
-
-    blurred = cv2.GaussianBlur(work, (5, 5), 1.2)
-    binary = cv2.adaptiveThreshold(
-        blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, block_size, 9.0
-    )
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
-    closed = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
-
-    contours, _ = cv2.findContours(closed, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
-
+    min_area_ratio: float,
+    aspect_tol: float,
+    max_skew: float,
+    min_src_bubble_px: float,
+) -> tuple[list[tuple[float, np.ndarray, float, bool]], str, dict[str, float]]:
+    contours, _ = cv2.findContours(binary, contour_mode, cv2.CHAIN_APPROX_SIMPLE)
     border = tmpl["border"]
     b_w = border["right"] - border["left"]
     b_h = border["bottom"] - border["top"]
@@ -84,18 +87,19 @@ def detect_page(
     img_area = float(img_w * img_h)
     inv_scale = 1.0 / det_scale
 
-    valid: list[tuple[float, np.ndarray, float]] = []
+    valid: list[tuple[float, np.ndarray, float, bool, bool]] = []
+    upright_quads: list[tuple[np.ndarray, float]] = []
     nearest_msg = "No OMR page border found"
     best_meta = {"areaRatio": 0.0, "sourceBubblePx": 0.0}
 
     for c in contours:
         det_area = cv2.contourArea(c)
         rough_ratio = (det_area * inv_scale * inv_scale) / img_area
-        if rough_ratio < 0.12 or rough_ratio > 0.99:
+        if rough_ratio < 0.12 or rough_ratio > 0.96:
             continue
         peri = cv2.arcLength(c, True)
         approx = None
-        for eps in (0.02, 0.03, 0.015):
+        for eps in (0.02, 0.03, 0.015, 0.04):
             cand = cv2.approxPolyDP(c, eps * peri, True)
             if len(cand) == 4 and cv2.isContourConvex(cand):
                 approx = cand.reshape(4, 2).astype(np.float32) * inv_scale
@@ -103,9 +107,15 @@ def detect_page(
         if approx is None:
             continue
 
-        ordered = order_quad_corners(approx)
+        raw_ordered = order_quad_corners(approx, enforce_portrait=False)
+        horiz_raw = float(np.linalg.norm(raw_ordered[0] - raw_ordered[1]) + np.linalg.norm(raw_ordered[2] - raw_ordered[3]))
+        vert_raw = float(np.linalg.norm(raw_ordered[1] - raw_ordered[2]) + np.linalg.norm(raw_ordered[3] - raw_ordered[0]))
+        rot90 = horiz_raw > vert_raw * 1.05
+        ordered = np.array([raw_ordered[3], raw_ordered[0], raw_ordered[1], raw_ordered[2]], dtype=np.float32) if rot90 else raw_ordered
         area = quad_area(ordered)
         area_ratio = area / img_area
+        if not rot90 and area_ratio >= 0.35:
+            upright_quads.append((ordered, area_ratio))
 
         top_len = float(np.linalg.norm(ordered[0] - ordered[1]))
         right_len = float(np.linalg.norm(ordered[1] - ordered[2]))
@@ -120,15 +130,15 @@ def detect_page(
         v_skew = max(left_len / right_len, right_len / left_len)
 
         visible = bool(
-            np.all(ordered[:, 0] >= 1.0)
-            and np.all(ordered[:, 1] >= 1.0)
-            and np.all(ordered[:, 0] <= img_w - 2.0)
-            and np.all(ordered[:, 1] <= img_h - 2.0)
+            np.all(ordered[:, 0] >= 2.0)
+            and np.all(ordered[:, 1] >= 2.0)
+            and np.all(ordered[:, 0] <= img_w - 3.0)
+            and np.all(ordered[:, 1] <= img_h - 3.0)
         )
         src_scale = min(min(top_len, bot_len) / b_w, min(left_len, right_len) / b_h)
         est_bubble_px = src_scale * (tmpl["bubbleRadius"] * 2.0)
 
-        if area_ratio > best_meta["areaRatio"]:
+        if area_ratio < 0.90 and aspect_err <= 0.40 and area_ratio > best_meta["areaRatio"]:
             best_meta = {"areaRatio": area_ratio, "sourceBubblePx": est_bubble_px}
 
         if not visible:
@@ -147,30 +157,121 @@ def detect_page(
             nearest_msg = "Sheet resolution too low"
             continue
 
-        valid.append((area_ratio, ordered, est_bubble_px))
+        valid.append((area_ratio, ordered, est_bubble_px, is_outer_pass, rot90))
+    return valid, upright_quads, nearest_msg, best_meta
+
+
+def detect_page(
+    gray: np.ndarray,
+    tmpl: dict[str, Any],
+    min_area_ratio: float = 0.40,
+    aspect_tol: float = 0.22,
+    max_skew: float = 1.65,
+    min_src_bubble_px: float = 9.0,
+) -> tuple[bool, list[tuple[np.ndarray, bool]], str, dict[str, float]]:
+    img_h, img_w = gray.shape[:2]
+    max_dim = max(img_w, img_h)
+    det_scale = 1000.0 / max_dim if max_dim > 1000 else 1.0
+    work = (
+        cv2.resize(gray, (max(64, int(round(img_w * det_scale))), max(64, int(round(img_h * det_scale)))), interpolation=cv2.INTER_AREA)
+        if det_scale < 1.0
+        else gray
+    )
+    det_h, det_w = work.shape[:2]
+    block_size = int(np.clip(round(min(det_w, det_h) / 20.0), 21, 75)) | 1
+
+    blurred = cv2.GaussianBlur(work, (5, 5), 1.2)
+    binary = cv2.adaptiveThreshold(
+        blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, block_size, 9.0
+    )
+    kernel5 = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+    closed = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel5)
+
+    valid_a, up_a, msg_a, meta_a = _extract_quads_from_binary(
+        closed, cv2.RETR_LIST, False, img_w, img_h, det_scale, tmpl, min_area_ratio, aspect_tol, max_skew, min_src_bubble_px
+    )
+
+    _, otsu = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    kernel7 = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+    otsu7 = cv2.morphologyEx(otsu, cv2.MORPH_OPEN, kernel7)
+    valid_b7, up_b7, msg_b7, meta_b7 = _extract_quads_from_binary(
+        otsu7, cv2.RETR_EXTERNAL, True, img_w, img_h, det_scale, tmpl, min_area_ratio, aspect_tol, max_skew, min_src_bubble_px
+    )
+    kernel3 = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+    otsu3 = cv2.morphologyEx(otsu, cv2.MORPH_OPEN, kernel3)
+    valid_b3, up_b3, msg_b3, meta_b3 = _extract_quads_from_binary(
+        otsu3, cv2.RETR_EXTERNAL, True, img_w, img_h, det_scale, tmpl, min_area_ratio, aspect_tol, max_skew, min_src_bubble_px
+    )
+
+    valid = valid_a + valid_b7 + valid_b3
+    upright_quads = up_a + up_b7 + up_b3
+    nearest_msg = msg_a
+    best_meta = meta_a
+    for m_i, msg_i in ((meta_b7, msg_b7), (meta_b3, msg_b3)):
+        if m_i["areaRatio"] > best_meta["areaRatio"]:
+            best_meta = m_i
+            nearest_msg = msg_i
+
+    if not valid:
+        bin_soft = cv2.adaptiveThreshold(
+            blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, block_size, 5.0
+        )
+        closed_soft = cv2.morphologyEx(bin_soft, cv2.MORPH_CLOSE, kernel5)
+        valid_c, up_c, msg_c, meta_c = _extract_quads_from_binary(
+            closed_soft, cv2.RETR_LIST, False, img_w, img_h, det_scale, tmpl, min_area_ratio, aspect_tol, max_skew, min_src_bubble_px
+        )
+        valid = valid_c
+        upright_quads.extend(up_c)
+        if meta_c["areaRatio"] > best_meta["areaRatio"]:
+            best_meta = meta_c
+            nearest_msg = msg_c
+
+    filtered_valid: list[tuple[float, np.ndarray, float, bool]] = []
+    for area_r, ord_q, est_b, is_out, rot90 in valid:
+        if rot90:
+            cxy = (float(np.mean(ord_q[:, 0])), float(np.mean(ord_q[:, 1])))
+            if any(oa > area_r / 0.88 and _point_in_convex_quad(cxy, oq) for oq, oa in upright_quads):
+                nearest_msg = "Hold camera flat above the sheet"
+                continue
+        filtered_valid.append((area_r, ord_q, est_b, is_out))
+    valid = filtered_valid
 
     if not valid:
         return False, [], nearest_msg, best_meta
 
     valid.sort(key=lambda t: t[0], reverse=True)
-    distinct: list[tuple[float, np.ndarray, float]] = []
+    distinct: list[tuple[float, np.ndarray, float, bool]] = []
+    outer_variants = 0
     for cand in valid:
-        dup = False
-        for kept in distinct:
-            ratio = cand[0] / kept[0]
+        matched_idx = -1
+        matched_dist = 1e9
+        for i, kept in enumerate(distinct):
+            ratio = min(cand[0], kept[0]) / max(cand[0], kept[0])
             dist = float(np.max(np.linalg.norm(cand[1] - kept[1], axis=1)))
-            if ratio > 0.93 and dist < min(img_w, img_h) * 0.03:
-                dup = True
+            if ratio > 0.92 and dist < min(img_w, img_h) * 0.04:
+                matched_idx = i
+                matched_dist = dist
                 break
-        if not dup:
+        if matched_idx < 0:
+            if cand[3]:
+                outer_variants += 1
             distinct.append(cand)
+        elif cand[3] and not distinct[matched_idx][3]:
+            distinct[matched_idx] = cand
+            outer_variants += 1
+        elif cand[3] and distinct[matched_idx][3] and matched_dist >= 0.75 and outer_variants < 2:
+            distinct.append(cand)
+            outer_variants += 1
 
     if len(distinct) >= 2:
-        ratio = distinct[1][0] / distinct[0][0]
-        if 0.72 <= ratio <= 0.93:
-            distinct[0], distinct[1] = distinct[1], distinct[0]
+        outer = distinct[0]
+        for i in range(1, len(distinct)):
+            ratio = distinct[i][0] / outer[0]
+            if not distinct[i][3] and 0.72 <= ratio <= 0.93:
+                distinct[0], distinct[i] = distinct[i], outer
+                break
 
-    return True, [d[1] for d in distinct[:2]], "OK", {
+    return True, [(d[1], d[3]) for d in distinct[:4]], "OK", {
         "areaRatio": distinct[0][0],
         "sourceBubblePx": distinct[0][2],
     }
@@ -249,20 +350,154 @@ def _black_ink_density(gray: np.ndarray, rect: dict[str, float], scale: float) -
     return float(np.mean(patch < cutoff))
 
 
-def warp_and_orient(gray: np.ndarray, corners: np.ndarray, tmpl: dict[str, Any]) -> tuple[np.ndarray, bool]:
+def _find_border_edge_h(gray: np.ndarray, exp_y: float, x0: int, x1: int, search_px: int, bg_off: int) -> float | None:
+    h = gray.shape[0]
+    y_min = max(bg_off, int(round(exp_y)) - search_px)
+    y_max = min(h - 1 - bg_off, int(round(exp_y)) + search_px)
+    if x1 <= x0 or y_max < y_min:
+        return None
+    cols = np.linspace(x0, x1 - 1, num=min(180, x1 - x0), dtype=np.int32)
+    best_y, best_score, best_cov = -1, 0.0, 0.0
+    for y in range(y_min, y_max + 1):
+        v = gray[y, cols].astype(np.float32)
+        bg_a = gray[y - bg_off, cols].astype(np.float32)
+        bg_b = gray[y + bg_off, cols].astype(np.float32)
+        local_bg = (bg_a + bg_b) * 0.5
+        mask = (bg_a > 60) & (bg_b > 60) & ((local_bg - v >= 7.0) | (v < local_bg * 0.955))
+        cov = float(np.mean(mask))
+        if cov < 0.55:
+            continue
+        q_covs = [float(np.mean(part)) for part in np.array_split(mask, 4) if len(part) > 0]
+        if min(q_covs) < 0.35:
+            continue
+        score = cov + float(np.mean(np.where(mask, local_bg - v, 0.0))) * 0.01
+        if score > best_score:
+            best_score, best_cov, best_y = score, cov, y
+    return float(best_y) if best_y >= 0 and best_cov >= 0.55 else None
+
+
+def _find_border_edge_v(gray: np.ndarray, exp_x: float, y0: int, y1: int, search_px: int, bg_off: int) -> float | None:
+    w = gray.shape[1]
+    x_min = max(bg_off, int(round(exp_x)) - search_px)
+    x_max = min(w - 1 - bg_off, int(round(exp_x)) + search_px)
+    if y1 <= y0 or x_max < x_min:
+        return None
+    rows = np.linspace(y0, y1 - 1, num=min(180, y1 - y0), dtype=np.int32)
+    best_x, best_score, best_cov = -1, 0.0, 0.0
+    for x in range(x_min, x_max + 1):
+        v = gray[rows, x].astype(np.float32)
+        bg_a = gray[rows, x - bg_off].astype(np.float32)
+        bg_b = gray[rows, x + bg_off].astype(np.float32)
+        local_bg = (bg_a + bg_b) * 0.5
+        mask = (bg_a > 60) & (bg_b > 60) & ((local_bg - v >= 7.0) | (v < local_bg * 0.955))
+        cov = float(np.mean(mask))
+        if cov < 0.55:
+            continue
+        q_covs = [float(np.mean(part)) for part in np.array_split(mask, 4) if len(part) > 0]
+        if min(q_covs) < 0.35:
+            continue
+        score = cov + float(np.mean(np.where(mask, local_bg - v, 0.0))) * 0.01
+        if score > best_score:
+            best_score, best_cov, best_x = score, cov, x
+    return float(best_x) if best_x >= 0 and best_cov >= 0.55 else None
+
+
+def _snap_inner_printed_border(warped: np.ndarray, tmpl: dict[str, Any]) -> np.ndarray | None:
+    s = tmpl["defaultScale"]
+    b = tmpl["border"]
+    h, w = warped.shape[:2]
+    sp = max(4, int(round(9.0 * s)))
+    bo = max(4, int(round(4.5 * s)))
+    top = _find_border_edge_h(warped, b["top"] * s, int((b["left"] + 35) * s), int((b["right"] - 35) * s), sp, bo)
+    bot = _find_border_edge_h(warped, b["bottom"] * s, int((b["left"] + 35) * s), int((b["right"] - 35) * s), sp, bo)
+    left = _find_border_edge_v(warped, b["left"] * s, int((b["top"] + 35) * s), int((b["bottom"] - 35) * s), sp, bo)
+    right = _find_border_edge_v(warped, b["right"] * s, int((b["top"] + 35) * s), int((b["bottom"] - 35) * s), sp, bo)
+    exp_w, exp_h = (b["right"] - b["left"]) * s, (b["bottom"] - b["top"]) * s
+    snap_y = top is not None and bot is not None and abs((bot - top) - exp_h) <= exp_h * 0.05
+    snap_x = left is not None and right is not None and abs((right - left) - exp_w) <= exp_w * 0.05
+    if not snap_y and not snap_x:
+        return None
+    sl = left if snap_x else b["left"] * s
+    sr = right if snap_x else b["right"] * s
+    st = top if snap_y else b["top"] * s
+    sb = bot if snap_y else b["bottom"] * s
+    src = np.array([[sl, st], [sr, st], [sr, sb], [sl, sb]], dtype=np.float32)
+    dst = np.array(
+        [[b["left"] * s, b["top"] * s], [b["right"] * s, b["top"] * s], [b["right"] * s, b["bottom"] * s], [b["left"] * s, b["bottom"] * s]],
+        dtype=np.float32,
+    )
+    return cv2.warpPerspective(warped, cv2.getPerspectiveTransform(src, dst), (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+def _snap_by_rule_lines_if_valid(warped: np.ndarray, tmpl: dict[str, Any]) -> np.ndarray | None:
+    lines_y = tmpl["verificationRuleLinesY"]
+    if len(lines_y) < 3:
+        return None
+    s = tmpl["defaultScale"]
+    h, w = warped.shape[:2]
+    b = tmpl["border"]
+    x0 = max(0, min(w - 2, int(round((b["left"] + 12.0) * s))))
+    x1 = max(x0 + 1, min(w, int(round((b["right"] - 12.0) * s))))
+    search_px = max(3, int(round(5.5 * s)))
+    bg_off = max(4, int(round(4.5 * s)))
+
+    pts = []
+    max_off = 0.0
+    for cy in lines_y:
+        y_exp = cy * s
+        y_min = max(bg_off, int(round(y_exp)) - search_px)
+        y_max = min(h - 1 - bg_off, int(round(y_exp)) + search_px)
+        prof = [_row_line_coverage(warped, y, x0, x1, bg_off) for y in range(y_min, y_max + 1)]
+        best_sm, best_cov, best_y = -1.0, 0.0, int(round(y_exp))
+        for i in range(len(prof)):
+            p = prof[i - 1] if i > 0 else prof[i]
+            n = prof[i + 1] if i + 1 < len(prof) else prof[i]
+            sm = (p + 2.0 * prof[i] + n) * 0.25
+            if sm > best_sm:
+                best_sm = sm
+                best_cov = max(prof[i], p, n)
+                best_y = y_min + i
+        off = abs(best_y - y_exp) / s
+        max_off = max(max_off, off)
+        if best_cov < 0.65 or off > 5.5:
+            return None
+        pts.append((y_exp, float(best_y)))
+    if max_off <= 0.35:
+        return None
+    xs = np.array([p[0] for p in pts], dtype=np.float64)
+    ys = np.array([p[1] for p in pts], dtype=np.float64)
+    mx, my = float(np.mean(xs)), float(np.mean(ys))
+    sxx = float(np.sum((xs - mx) ** 2))
+    if sxx < 1.0:
+        return None
+    slope = float(np.sum((xs - mx) * (ys - my)) / sxx)
+    intercept = my - slope * mx
+    if abs(slope - 1.0) > 0.025:
+        return None
+    if abs((slope * (h * 0.5) + intercept) - (h * 0.5)) / s > 5.0:
+        return None
+    if np.max(np.abs(ys - (slope * xs + intercept))) / s > 1.0:
+        return None
+    src = np.float32([[0.0, intercept], [float(w), intercept], [float(w), slope * h + intercept], [0.0, slope * h + intercept]])
+    dst = np.float32([[0.0, 0.0], [float(w), 0.0], [float(w), float(h)], [0.0, float(h)]])
+    return cv2.warpPerspective(warped, cv2.getPerspectiveTransform(src, dst), (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+def warp_and_orient(gray: np.ndarray, corners: np.ndarray, tmpl: dict[str, Any], map_outer_paper: bool = False) -> tuple[np.ndarray, bool]:
     s = tmpl["defaultScale"]
     dst_w = int(round(tmpl["canonicalWidth"] * s))
     dst_h = int(round(tmpl["canonicalHeight"] * s))
     b = tmpl["border"]
-    dst_pts = np.array(
-        [
-            [b["left"] * s, b["top"] * s],
-            [b["right"] * s, b["top"] * s],
-            [b["right"] * s, b["bottom"] * s],
-            [b["left"] * s, b["bottom"] * s],
-        ],
-        dtype=np.float32,
-    )
+    if map_outer_paper:
+        bw = b["right"] - b["left"]
+        bh = b["bottom"] - b["top"]
+        bl = b["left"] - bw * (10.0 / 190.0)
+        bt = b["top"] - bh * (10.0 / 276.0)
+        br = b["right"] + bw * (10.0 / 190.0)
+        bb = b["bottom"] + bh * (11.0 / 276.0)
+    else:
+        bl, bt, br, bb = b["left"], b["top"], b["right"], b["bottom"]
+    dst_pts = np.array([[bl * s, bt * s], [br * s, bt * s], [br * s, bb * s], [bl * s, bb * s]], dtype=np.float32)
     H = cv2.getPerspectiveTransform(corners, dst_pts)
     w0 = cv2.warpPerspective(gray, H, (dst_w, dst_h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     w180 = cv2.rotate(w0, cv2.ROTATE_180)
@@ -277,7 +512,14 @@ def warp_and_orient(gray: np.ndarray, corners: np.ndarray, tmpl: dict[str, Any])
         + _black_ink_density(w180, tmpl["codeRect"], s) * 2.5
         + score_rule_lines(w180, tmpl) * 2.0
     )
-    return (w180, True) if sc180 > sc0 else (w0, False)
+    chosen, rot180 = (w180, True) if sc180 > sc0 else (w0, False)
+    if map_outer_paper:
+        snapped = _snap_inner_printed_border(chosen, tmpl)
+        if snapped is None:
+            snapped = _snap_by_rule_lines_if_valid(chosen, tmpl)
+        if snapped is not None:
+            return snapped, rot180
+    return chosen, rot180
 
 
 def correct_illumination(warped: np.ndarray, tmpl: dict[str, Any]) -> np.ndarray:
@@ -438,10 +680,10 @@ def measure_glare(warped: np.ndarray, tmpl: dict[str, Any]) -> tuple[float, floa
         return 0.0, 0.0
     paper_median = int(np.median(samples))
     real_paper_frac = float(np.mean((samples >= 100) & (samples <= 244)))
-    if paper_median >= 247 and real_paper_frac < 0.12:
+    if paper_median >= 245 and real_paper_frac < 0.15:
         return 0.0, 0.0
 
-    glare_thresh = max(248, min(254, paper_median + 12))
+    glare_thresh = max(252, min(254, paper_median + 16))
     tile = 20
     grid_cols = max(1, min(200, (x1 - x0) // tile))
     grid_rows = max(1, min(200, (y1 - y0) // tile))
@@ -474,30 +716,36 @@ def scan_image(path: Path, tmpl: dict[str, Any]) -> dict[str, Any]:
     rotated180 = False
     max_off = 0.0
     fallback_warped = None
-    for cand in candidates:
-        w, r180 = warp_and_orient(gray, cand, tmpl)
-        if fallback_warped is None:
-            fallback_warped = w
-        passed, off = verify_alignment(w, tmpl)
-        max_off = off
-        if passed:
-            warped = w
-            rotated180 = r180
+    for cand, is_outer in candidates:
+        for map_outer in ([True, False] if is_outer else [False, True]):
+            w, r180 = warp_and_orient(gray, cand, tmpl, map_outer_paper=map_outer)
+            if fallback_warped is None:
+                fallback_warped = w
+            passed, off = verify_alignment(w, tmpl)
+            max_off = off
+            if passed:
+                warped = w
+                rotated180 = r180
+                break
+        if warped is not None:
             break
 
     if warped is None:
         if fallback_warped is not None:
             fb_blur = measure_blur_variance(fallback_warped, tmpl)
-            if fb_blur < 45.0:
+            if fb_blur < 16.0:
                 return {"file": path.name, "accepted": False, "rejectReason": "blurry", "blurVariance": fb_blur}
+            fb_glare, fb_blob = measure_glare(fallback_warped, tmpl)
+            if fb_glare > 0.08 or fb_blob > 0.05:
+                return {"file": path.name, "accepted": False, "rejectReason": "glare", "glareRatio": fb_glare, "largestGlareBlobRatio": fb_blob}
         return {"file": path.name, "accepted": False, "rejectReason": "alignmentFailed", "maxRuleOffset": max_off}
 
     blur_var = measure_blur_variance(warped, tmpl)
-    if blur_var < 45.0:
+    if blur_var < 16.0:
         return {"file": path.name, "accepted": False, "rejectReason": "blurry", "blurVariance": blur_var}
 
     glare_ratio, largest_glare_blob = measure_glare(warped, tmpl)
-    if glare_ratio > 0.04 or largest_glare_blob > 0.025:
+    if glare_ratio > 0.08 or largest_glare_blob > 0.05:
         return {
             "file": path.name,
             "accepted": False,
