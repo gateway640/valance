@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/database/app_database.dart';
@@ -96,7 +97,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
         actions: [
           AppActionMenu<String>(
             tooltip: 'Student roster tools',
-            icon: Icons.download_outlined,
+            icon: LucideIcons.download,
             onSelected: (value) async {
               if (value == 'csv') {
                 await downloadSampleStudentFile(context, xlsx: false);
@@ -110,25 +111,29 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
               AppMenuEntry(
                 value: 'csv',
                 label: 'Download sample CSV',
-                icon: Icons.description_outlined,
+                icon: LucideIcons.fileText,
               ),
               AppMenuEntry(
                 value: 'xlsx',
                 label: 'Download sample Excel',
-                icon: Icons.table_chart_outlined,
+                icon: LucideIcons.fileSpreadsheet,
               ),
               AppMenuEntry(
                 value: 'seed',
                 label: 'Load 12 sample students',
-                icon: Icons.group_add_outlined,
+                icon: LucideIcons.userPlus,
               ),
             ],
           ),
           Padding(
-            padding: const EdgeInsets.only(right: AppSpace.sm),
+            padding: const EdgeInsets.only(right: AppSpace.md),
             child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 38),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
               onPressed: _openImportDialog,
-              icon: const Icon(Icons.upload_file_outlined, size: 17),
+              icon: const Icon(LucideIcons.upload, size: 16),
               label: const Text('Import'),
             ),
           ),
@@ -136,7 +141,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openEditStudent(),
-        icon: const Icon(Icons.person_add_outlined, size: 19),
+        icon: const Icon(LucideIcons.userPlus, size: 19),
         label: const Text('Add Student'),
       ),
       body: ResponsiveBody(
@@ -202,7 +207,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const EmptyStateView(
-                                  icon: Icons.groups_outlined,
+                                  icon: LucideIcons.users,
                                   title: 'No students added yet',
                                   subtitle:
                                       'Download the sample CSV or Excel file to see the format, edit it, and upload it back — or load 12 sample students in one tap.',
@@ -218,7 +223,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                                     FilledButton.icon(
                                       onPressed: _openImportDialog,
                                       icon: const Icon(
-                                        Icons.upload_file_outlined,
+                                        LucideIcons.upload,
                                         size: 17,
                                       ),
                                       label: const Text('Import CSV / Excel'),
@@ -226,7 +231,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                                     OutlinedButton.icon(
                                       onPressed: _loadSampleStudents,
                                       icon: const Icon(
-                                        Icons.group_add_outlined,
+                                        LucideIcons.userPlus,
                                         size: 17,
                                       ),
                                       label: const Text('Load Sample 12'),
@@ -238,7 +243,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                                         xlsx: false,
                                       ),
                                       icon: const Icon(
-                                        Icons.download_outlined,
+                                        LucideIcons.download,
                                         size: 17,
                                       ),
                                       label: const Text('Sample CSV'),
@@ -305,11 +310,11 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                           decoration: InputDecoration(
                             hintText: 'Search by PIN or name',
                             prefixIcon:
-                                const Icon(Icons.search_rounded, size: 18),
+                                const Icon(LucideIcons.search, size: 18),
                             suffixIcon: _searchQuery.isNotEmpty
                                 ? IconButton(
                                     icon: const Icon(
-                                      Icons.close_rounded,
+                                      LucideIcons.x,
                                       size: 18,
                                     ),
                                     onPressed: () {
@@ -403,19 +408,21 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                                     const SizedBox(height: AppSpace.xs),
                                 itemBuilder: (context, index) {
                                   final s = filtered[index];
-                                  return Card(
+                                  return AppCard(
                                     child: ListTile(
                                       onTap: () => _openEditStudent(s),
                                       leading: StoredMediaAvatar(
                                         path: s.photoPath,
-                                        radius: 18,
+                                        radius: 20,
+                                        backgroundColor: AppTheme.primarySoft,
                                         fallback: Text(
                                           s.name.isEmpty
                                               ? '?'
                                               : s.name[0].toUpperCase(),
                                           style: const TextStyle(
-                                            fontWeight: FontWeight.w600,
-                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 14,
+                                            color: AppTheme.primary,
                                           ),
                                         ),
                                       ),
@@ -436,21 +443,24 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                                       trailing: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Icon(
-                                            s.consent
-                                                ? Icons.verified_user_outlined
-                                                : Icons
-                                                    .notifications_off_outlined,
-                                            size: 17,
+                                          AppIconBadge(
+                                            icon: s.consent
+                                                ? LucideIcons.shieldCheck
+                                                : LucideIcons.bellOff,
                                             color: s.consent
-                                                ? AppTheme.emerald
+                                                ? const Color(0xFF15803D)
                                                 : AppTheme.textMuted,
+                                            background: s.consent
+                                                ? AppTheme.emeraldSoft
+                                                : AppTheme.surfaceMuted,
+                                            size: 30,
+                                            iconSize: 15,
                                           ),
                                           const SizedBox(width: AppSpace.xs),
                                           const Icon(
-                                            Icons.edit_outlined,
-                                            size: 17,
-                                            color: AppTheme.textSecondary,
+                                            LucideIcons.pencil,
+                                            size: 16,
+                                            color: AppTheme.textMuted,
                                           ),
                                         ],
                                       ),
@@ -647,12 +657,12 @@ class _EditStudentDialogState extends ConsumerState<_EditStudentDialog> {
                   path: _photoPath,
                   previewBytes: _photoPreviewBytes,
                   radius: 24,
-                  fallback: const Icon(Icons.person_outline_rounded),
+                  fallback: const Icon(LucideIcons.user),
                 ),
                 const SizedBox(width: AppSpace.sm),
                 OutlinedButton.icon(
                   onPressed: _pickPhoto,
-                  icon: const Icon(Icons.photo_camera_outlined, size: 17),
+                  icon: const Icon(LucideIcons.camera, size: 17),
                   label: const Text('Optional photo'),
                 ),
               ],

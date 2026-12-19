@@ -266,13 +266,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('EAMCET · 160Q · A–D'), findsOneWidget);
-      await tester.ensureVisible(find.byType(AppSelectField<int>));
+      expect(find.text('Paper sets'), findsNothing);
+      await tester.ensureVisible(find.byType(AppSelectField<SheetCodeType>));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(AppSelectField<int>));
+      await tester.tap(find.byType(AppSelectField<SheetCodeType>));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('4 Sets (A–D)').last);
+      await tester.tap(find.text('Code 128').last);
       await tester.pumpAndSettle();
-      expect(find.text('4 Sets (A–D)'), findsOneWidget);
+      expect(find.text('Code 128'), findsOneWidget);
 
       // Verify lazy Deep Ink switching works in ScannerScreen review
       await tester.pumpWidget(

@@ -4,11 +4,13 @@ import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/common_states.dart';
 import '../../../core/widgets/smooth_ui.dart';
 import '../../exams/presentation/exams_controller.dart';
@@ -140,7 +142,6 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
     final examStudentsAsync =
         ref.watch(examStudentsStreamProvider(widget.examId));
     final progress = ref.watch(sheetsControllerProvider);
-    final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(title: const Text('OMR sheets & PDF')),
@@ -150,7 +151,7 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
         builder: (exam) {
           if (exam == null) {
             return const EmptyStateView(
-              icon: Icons.picture_as_pdf_outlined,
+              icon: LucideIcons.fileText,
               title: 'Exam not found',
               subtitle: 'Unable to load sheet preview.',
             );
@@ -173,16 +174,18 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
               : 0;
 
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppSpace.md),
             children: [
               // Print scale reminder + missing photo warning
-              Card(
-                color: cs.secondaryContainer,
+              AppCard(
+                color: AppTheme.primarySoft,
+                borderColor: AppTheme.primary.withValues(alpha: 0.2),
+                elevated: false,
                 child: const ListTile(
-                  leading: Icon(Icons.print_outlined),
+                  leading: Icon(LucideIcons.printer, color: AppTheme.primary),
                   title: Text(
                     'Print at 100% scale (Actual Size)',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                    style: TextStyle(fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text(
                     'Avoid "Fit to Page" if possible so sheet borders and bubbles stay crisp. Slight printer scaling is tolerated.',
@@ -190,14 +193,19 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
                 ),
               ),
               if (missingPhotoCount > 0) ...[
-                const SizedBox(height: 8),
-                Card(
-                  color: cs.tertiaryContainer,
+                const SizedBox(height: AppSpace.xs),
+                AppCard(
+                  color: AppTheme.warningSoft,
+                  borderColor: AppTheme.warning.withValues(alpha: 0.25),
+                  elevated: false,
                   child: ListTile(
-                    leading: const Icon(Icons.photo_library_outlined),
+                    leading: const Icon(
+                      LucideIcons.images,
+                      color: AppTheme.warning,
+                    ),
                     title: Text(
                       '$missingPhotoCount student(s) have no photo',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     subtitle: const Text(
                       'Empty photo boxes will be printed cleanly without blocking export.',
@@ -205,26 +213,41 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpace.sm),
 
               // Controls Card
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Batch Summary: $totalPages pages total',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
+              AppCard(
+                padding: const EdgeInsets.all(AppSpace.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                      Row(
+                        children: [
+                          const AppIconBadge(
+                            icon: LucideIcons.fileText,
+                            size: 38,
+                            iconSize: 18,
+                          ),
+                          const SizedBox(width: AppSpace.sm),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Batch Summary: $totalPages pages total',
+                                  style: Theme.of(context).textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${assigned.length} students + $_spareCount spare sheets × $pagesPerSheet page(s) each',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        '${assigned.length} students + $_spareCount spare sheets × $pagesPerSheet page(s) each',
-                      ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: AppSpace.sm),
                       Row(
                         children: [
                           const Expanded(
@@ -237,15 +260,17 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
                             onPressed: progress.isGenerating || _spareCount == 0
                                 ? null
                                 : () => setState(() => _spareCount--),
-                            icon: const Icon(Icons.remove),
+                            icon: const Icon(LucideIcons.minus, size: 17),
                           ),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             child: Text(
                               '$_spareCount',
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
+                              style: AppTheme.tabular(
+                                const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ),
@@ -253,7 +278,7 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
                             onPressed: progress.isGenerating || _spareCount >= 50
                                 ? null
                                 : () => setState(() => _spareCount++),
-                            icon: const Icon(Icons.add),
+                            icon: const Icon(LucideIcons.plus, size: 17),
                           ),
                         ],
                       ),
@@ -276,7 +301,7 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
                           'Generating sheets in background: ${progress.completed} / ${progress.total}',
                         ),
                       ],
-                      const SizedBox(height: 12),
+                      const SizedBox(height: AppSpace.sm),
                       Wrap(
                         spacing: 10,
                         runSpacing: 10,
@@ -285,7 +310,7 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
                             onPressed: progress.isGenerating
                                 ? null
                                 : () => _exportAndAction(exam, action: 'save'),
-                            icon: const Icon(Icons.save_alt),
+                            icon: const Icon(LucideIcons.download, size: 17),
                             label: Text(
                               _splitBySection ? 'Save Section ZIP' : 'Save PDF',
                             ),
@@ -296,7 +321,7 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
                                   ? null
                                   : () =>
                                       _exportAndAction(exam, action: 'share'),
-                              icon: const Icon(Icons.share_outlined),
+                              icon: const Icon(LucideIcons.share2, size: 17),
                               label: const Text('Share'),
                             ),
                           if (!_splitBySection)
@@ -305,16 +330,15 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
                                   ? null
                                   : () =>
                                       _exportAndAction(exam, action: 'print'),
-                              icon: const Icon(Icons.print),
+                              icon: const Icon(LucideIcons.printer, size: 17),
                               label: const Text('Print'),
                             ),
                         ],
                       ),
                     ],
-                  ),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpace.md),
 
               // First page preview
               Row(
@@ -322,27 +346,20 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
                 children: [
                   Text(
                     'First Page Preview',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.bold),
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                   IconButton(
                     tooltip: 'Refresh Preview',
-                    icon: const Icon(Icons.refresh),
+                    icon: const Icon(LucideIcons.refreshCw, size: 18),
                     onPressed: _loadingPreview
                         ? null
                         : () => _loadFirstPagePreview(exam),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpace.xs),
               Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border.all(color: cs.outlineVariant),
-                  borderRadius: BorderRadius.circular(8),
-                ),
+                decoration: AppTheme.cardDecoration(radius: AppRadius.md),
                 child: _loadingPreview
                     ? const Padding(
                         padding: EdgeInsets.all(48),
@@ -359,7 +376,8 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
                                 child: Center(child: Text('No preview')),
                               )
                             : ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.md),
                                 child: Image.memory(
                                   _firstPagePreviewPng!,
                                   fit: BoxFit.contain,

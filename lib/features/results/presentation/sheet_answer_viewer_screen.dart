@@ -279,7 +279,7 @@ class _SheetAnswerViewerScreenState
                       margin: const EdgeInsets.all(AppSpace.xs),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
+                        borderRadius: BorderRadius.circular(AppRadius.md),
                         border: Border.all(color: AppTheme.border),
                       ),
                       clipBehavior: Clip.antiAlias,

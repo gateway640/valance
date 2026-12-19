@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/constants/app_constants.dart';
@@ -10,7 +11,13 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/common_states.dart';
 import '../../../core/widgets/smooth_ui.dart'
-    show PressableScale, ResponsiveBody, SectionHeader;
+    show
+        AppCard,
+        AppCircleIconButton,
+        AppIconBadge,
+        PressableScale,
+        ResponsiveBody,
+        SectionHeader;
 import '../../students/presentation/students_controller.dart';
 import 'exam_share_dialogs.dart';
 import 'exams_controller.dart';
@@ -27,26 +34,95 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(AppConstants.appName),
+        toolbarHeight: 66,
+        title: Row(
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x1A2563EB),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset(
+                  'assets/images/app_icon.png',
+                  width: 34,
+                  height: 34,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    width: 34,
+                    height: 34,
+                    decoration: const BoxDecoration(
+                      color: AppTheme.primary,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      LucideIcons.scanLine,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpace.sm),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    AppConstants.appName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    AppConstants.collegeName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontSize: 11.5,
+                          color: AppTheme.textMuted,
+                        ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
         actions: [
-          IconButton(
+          AppCircleIconButton(
             tooltip: 'Import exam package (.valance)',
-            icon: const Icon(Icons.file_download_outlined),
+            icon: LucideIcons.packagePlus,
             onPressed: () => showImportExamPackageFlow(
               context: context,
               ref: ref,
             ),
           ),
-          IconButton(
+          const SizedBox(width: 6),
+          AppCircleIconButton(
             tooltip: 'Scanner calibration proof',
-            icon: const Icon(Icons.tune_rounded),
+            icon: LucideIcons.slidersHorizontal,
             onPressed: () => context.push('/cv-proof'),
           ),
+          const SizedBox(width: 6),
           Padding(
-            padding: const EdgeInsets.only(right: AppSpace.xs),
-            child: IconButton(
+            padding: const EdgeInsets.only(right: AppSpace.md),
+            child: AppCircleIconButton(
               tooltip: 'Settings',
-              icon: const Icon(Icons.settings_outlined),
+              icon: LucideIcons.settings,
               onPressed: () => context.push('/settings'),
             ),
           ),
@@ -67,24 +143,26 @@ class HomeScreen extends ConsumerWidget {
               AppSpace.xxl,
             ),
             children: [
-              // Primary actions row
+              // Primary hero actions row
               Row(
                 children: [
                   Expanded(
                     child: _PrimaryActionTile(
-                      icon: Icons.note_add_outlined,
+                      icon: LucideIcons.filePlus2,
                       title: 'Create OMR',
                       subtitle: 'New exam & sheets',
+                      heroPrimary: true,
                       onTap: () => context.push('/exams/create'),
                     ),
                   ),
                   const SizedBox(width: AppSpace.sm),
                   Expanded(
                     child: _PrimaryActionTile(
-                      icon: Icons.document_scanner_outlined,
+                      icon: LucideIcons.scanLine,
                       title: 'Quick Scan',
                       subtitle: 'Camera or upload',
-                      accentIcon: true,
+                      iconColor: AppTheme.emerald,
+                      iconBg: AppTheme.emeraldSoft,
                       onTap: () => _openQuickScanPicker(
                         context,
                         examsAsync.value ?? const [],
@@ -95,30 +173,36 @@ class HomeScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpace.sm),
 
-              // Compact overview metrics + Import shortcut
+              // Overview metrics + Import shortcut
               Row(
                 children: [
                   Expanded(
                     child: _CompactMetricCard(
-                      icon: Icons.groups_outlined,
+                      icon: LucideIcons.users,
+                      iconColor: AppTheme.indigo,
+                      iconBg: AppTheme.indigoSoft,
                       label: 'Students',
                       value: '$studentCount',
                       onTap: () => context.go('/students'),
                     ),
                   ),
-                  const SizedBox(width: AppSpace.sm),
+                  const SizedBox(width: AppSpace.xs),
                   Expanded(
                     child: _CompactMetricCard(
-                      icon: Icons.assignment_outlined,
+                      icon: LucideIcons.fileText,
+                      iconColor: AppTheme.primary,
+                      iconBg: AppTheme.primarySoft,
                       label: 'Exams',
                       value: '$examCount',
                       onTap: () => context.push('/exams/create'),
                     ),
                   ),
-                  const SizedBox(width: AppSpace.sm),
+                  const SizedBox(width: AppSpace.xs),
                   Expanded(
                     child: _CompactMetricCard(
-                      icon: Icons.move_to_inbox_outlined,
+                      icon: LucideIcons.packagePlus,
+                      iconColor: AppTheme.emerald,
+                      iconBg: AppTheme.emeraldSoft,
                       label: 'Import',
                       value: '.valance',
                       isTextValue: true,
@@ -135,11 +219,11 @@ class HomeScreen extends ConsumerWidget {
               SectionHeader(
                 title: 'Recent exams',
                 trailing: examCount > 0
-                    ? Text(
-                        '$examCount total',
-                        style: AppTheme.tabular(
-                          Theme.of(context).textTheme.labelSmall,
-                        ),
+                    ? AppStatusTag(
+                        label: '$examCount total',
+                        foreground: AppTheme.textSecondary,
+                        background: AppTheme.surface,
+                        borderColor: AppTheme.border,
                       )
                     : null,
               ),
@@ -152,9 +236,10 @@ class HomeScreen extends ConsumerWidget {
                   if (exams.isEmpty) {
                     return Padding(
                       padding: const EdgeInsets.only(top: AppSpace.sm),
-                      child: Card(
+                      child: AppCard(
+                        radius: AppRadius.lg,
                         child: EmptyStateView(
-                          icon: Icons.assignment_outlined,
+                          icon: LucideIcons.fileText,
                           title: 'No exams yet',
                           subtitle:
                               'Create a new OMR exam or import a shared .valance exam package from another lecturer.',
@@ -227,20 +312,13 @@ class HomeScreen extends ConsumerWidget {
                       const SizedBox(height: AppSpace.xs),
                   itemBuilder: (_, i) {
                     final ex = exams[i];
-                    return Card(
+                    return AppCard(
+                      elevated: false,
                       child: ListTile(
-                        leading: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: AppTheme.primarySoft,
-                            borderRadius: BorderRadius.circular(AppRadius.sm),
-                          ),
-                          child: const Icon(
-                            Icons.document_scanner_outlined,
-                            color: AppTheme.primary,
-                            size: 18,
-                          ),
+                        leading: const AppIconBadge(
+                          icon: LucideIcons.scanLine,
+                          size: 40,
+                          iconSize: 18,
                         ),
                         title: Text(
                           ex.name,
@@ -274,14 +352,18 @@ class _PrimaryActionTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
-    this.accentIcon = false,
+    this.heroPrimary = false,
+    this.iconColor = AppTheme.primary,
+    this.iconBg = AppTheme.primarySoft,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
-  final bool accentIcon;
+  final bool heroPrimary;
+  final Color iconColor;
+  final Color iconBg;
 
   @override
   Widget build(BuildContext context) {
@@ -289,36 +371,73 @@ class _PrimaryActionTile extends StatelessWidget {
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(AppSpace.md),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: AppTheme.border),
-        ),
+        decoration: heroPrimary
+            ? BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [AppTheme.primary, AppTheme.primaryDark],
+                ),
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                boxShadow: AppTheme.heroShadow,
+              )
+            : AppTheme.cardDecoration(radius: AppRadius.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: accentIcon ? AppTheme.primarySoft : AppTheme.surfaceMuted,
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-              ),
-              child: Icon(
-                icon,
-                size: 18,
-                color: accentIcon ? AppTheme.primary : AppTheme.textPrimary,
-              ),
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: heroPrimary
+                        ? Colors.white.withValues(alpha: 0.18)
+                        : iconBg,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 20,
+                    color: heroPrimary ? Colors.white : iconColor,
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: heroPrimary
+                        ? Colors.white.withValues(alpha: 0.14)
+                        : AppTheme.surfaceMuted,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    LucideIcons.arrowUpRight,
+                    size: 14,
+                    color: heroPrimary ? Colors.white : AppTheme.textSecondary,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: AppSpace.sm),
+            const SizedBox(height: AppSpace.md),
             Text(
               title,
-              style: Theme.of(context).textTheme.titleMedium,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: heroPrimary ? Colors.white : AppTheme.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(height: 2),
             Text(
               subtitle,
-              style: Theme.of(context).textTheme.bodySmall,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: heroPrimary
+                        ? Colors.white.withValues(alpha: 0.85)
+                        : AppTheme.textSecondary,
+                  ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -332,6 +451,8 @@ class _PrimaryActionTile extends StatelessWidget {
 class _CompactMetricCard extends StatelessWidget {
   const _CompactMetricCard({
     required this.icon,
+    required this.iconColor,
+    required this.iconBg,
     required this.label,
     required this.value,
     required this.onTap,
@@ -339,6 +460,8 @@ class _CompactMetricCard extends StatelessWidget {
   });
 
   final IconData icon;
+  final Color iconColor;
+  final Color iconBg;
   final String label;
   final String value;
   final VoidCallback onTap;
@@ -349,39 +472,41 @@ class _CompactMetricCard extends StatelessWidget {
     return PressableScale(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.sm,
-          vertical: AppSpace.sm,
-        ),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: AppTheme.border),
-        ),
+        padding: const EdgeInsets.all(AppSpace.sm),
+        decoration: AppTheme.cardDecoration(radius: AppRadius.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(icon, size: 15, color: AppTheme.textMuted),
-                const SizedBox(width: AppSpace.xxs),
+                AppIconBadge(
+                  icon: icon,
+                  color: iconColor,
+                  background: iconBg,
+                  size: 26,
+                  iconSize: 13,
+                ),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     label,
-                    style: Theme.of(context).textTheme.labelSmall,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: AppSpace.xxs),
+            const SizedBox(height: AppSpace.xs),
             Text(
               value,
               style: AppTheme.tabular(
                 TextStyle(
-                  fontSize: isTextValue ? 13.5 : 18,
-                  fontWeight: FontWeight.w600,
+                  fontSize: isTextValue ? 13.5 : 20,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
                   color: isTextValue ? AppTheme.primary : AppTheme.textPrimary,
                 ),
               ),
@@ -405,9 +530,16 @@ class _ExamListCard extends ConsumerWidget {
     final status = ExamStatus.fromDb(exam.status);
     final dateStr = DateFormat('dd MMM yyyy').format(exam.examDate);
 
+    final (qBg, qFg) = switch (status) {
+      ExamStatus.draft => (AppTheme.surfaceMuted, AppTheme.textPrimary),
+      ExamStatus.sheetsGenerated => (AppTheme.primarySoft, AppTheme.primary),
+      ExamStatus.scanning => (AppTheme.warningSoft, AppTheme.warning),
+      ExamStatus.approved => (AppTheme.emeraldSoft, const Color(0xFF15803D)),
+    };
+
     return PressableScale(
       onTap: () => context.push('/exams/${exam.id}'),
-      child: Card(
+      child: AppCard(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpace.md,
@@ -418,21 +550,20 @@ class _ExamListCard extends ConsumerWidget {
           child: Row(
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 46,
+                height: 46,
                 decoration: BoxDecoration(
-                  color: AppTheme.surfaceMuted,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  border: Border.all(color: AppTheme.border),
+                  color: qBg,
+                  shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   '${exam.questionCount}Q',
                   style: AppTheme.tabular(
-                    const TextStyle(
-                      fontWeight: FontWeight.w600,
+                    TextStyle(
+                      fontWeight: FontWeight.w700,
                       fontSize: 12.5,
-                      color: AppTheme.textPrimary,
+                      color: qFg,
                     ),
                   ),
                 ),
@@ -448,9 +579,9 @@ class _ExamListCard extends ConsumerWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
-                      '${exam.subject} • ${exam.type} • $dateStr',
+                      '${exam.subject} • $dateStr',
                       style: Theme.of(context).textTheme.bodySmall,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -503,27 +634,27 @@ class _ExamListCard extends ConsumerWidget {
                   AppMenuEntry(
                     value: 'open',
                     label: 'Open dashboard',
-                    icon: Icons.open_in_new_rounded,
+                    icon: LucideIcons.externalLink,
                   ),
                   AppMenuEntry(
                     value: 'scan',
                     label: 'Scan papers',
-                    icon: Icons.document_scanner_outlined,
+                    icon: LucideIcons.scanLine,
                   ),
                   AppMenuEntry(
                     value: 'share',
                     label: 'Share package (.valance)',
-                    icon: Icons.share_outlined,
+                    icon: LucideIcons.share2,
                   ),
                   AppMenuEntry(
                     value: 'duplicate',
                     label: 'Duplicate exam',
-                    icon: Icons.content_copy_outlined,
+                    icon: LucideIcons.copy,
                   ),
                   AppMenuEntry(
                     value: 'delete',
                     label: 'Delete exam',
-                    icon: Icons.delete_outline_rounded,
+                    icon: LucideIcons.trash2,
                     destructive: true,
                   ),
                 ],

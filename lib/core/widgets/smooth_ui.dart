@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../constants/app_constants.dart';
 import '../theme/app_theme.dart';
 
 /// Fixed non-editable college identity header displaying the college logo,
-/// name, and location on a hairline-bordered card.
+/// name, and location on an elevated soft-bordered card.
 class CollegeBrandHeader extends StatelessWidget {
   const CollegeBrandHeader({
     super.key,
@@ -16,14 +17,10 @@ class CollegeBrandHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final logoSize = compact ? 44.0 : 52.0;
+    final logoSize = compact ? 46.0 : 54.0;
     return Container(
       padding: EdgeInsets.all(compact ? AppSpace.sm : AppSpace.md),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: AppTheme.border),
-      ),
+      decoration: AppTheme.cardDecoration(radius: AppRadius.md),
       child: Row(
         children: [
           Container(
@@ -39,7 +36,7 @@ class CollegeBrandHeader extends StatelessWidget {
               AppConstants.collegeLogoAsset,
               fit: BoxFit.contain,
               errorBuilder: (_, _, _) => const Icon(
-                Icons.account_balance_outlined,
+                LucideIcons.landmark,
                 size: 22,
                 color: AppTheme.primary,
               ),
@@ -61,7 +58,7 @@ class CollegeBrandHeader extends StatelessWidget {
                 Row(
                   children: [
                     const Icon(
-                      Icons.location_on_outlined,
+                      LucideIcons.mapPin,
                       size: 14,
                       color: AppTheme.textMuted,
                     ),
@@ -189,6 +186,126 @@ class ResponsiveBody extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: child,
+      ),
+    );
+  }
+}
+
+/// Elevated modern card with soft ambient shadow, crisp hairline border,
+/// and a [Material] surface so child [ListTile] and [InkWell] ripples stay visible.
+class AppCard extends StatelessWidget {
+  const AppCard({
+    super.key,
+    required this.child,
+    this.margin,
+    this.padding,
+    this.color = AppTheme.surface,
+    this.borderColor = AppTheme.border,
+    this.radius = AppRadius.md,
+    this.elevated = true,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry? margin;
+  final EdgeInsetsGeometry? padding;
+  final Color color;
+  final Color borderColor;
+  final double radius;
+  final bool elevated;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = padding == null
+        ? child
+        : Padding(padding: padding!, child: child);
+    return Container(
+      margin: margin,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: elevated ? AppTheme.cardShadow : null,
+      ),
+      child: Material(
+        color: color,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius),
+          side: BorderSide(color: borderColor, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: content,
+      ),
+    );
+  }
+}
+
+/// Soft circular two-tone icon badge used across action tiles and cards.
+class AppIconBadge extends StatelessWidget {
+  const AppIconBadge({
+    super.key,
+    required this.icon,
+    this.color = AppTheme.primary,
+    this.background = AppTheme.primarySoft,
+    this.size = 42,
+    this.iconSize = 19,
+  });
+
+  final IconData icon;
+  final Color color;
+  final Color background;
+  final double size;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: background,
+        shape: BoxShape.circle,
+      ),
+      child: Icon(icon, size: iconSize, color: color),
+    );
+  }
+}
+
+/// Clean circular surface button for AppBar actions.
+class AppCircleIconButton extends StatelessWidget {
+  const AppCircleIconButton({
+    super.key,
+    required this.icon,
+    required this.onPressed,
+    this.tooltip,
+    this.color = AppTheme.textPrimary,
+  });
+
+  final IconData icon;
+  final VoidCallback onPressed;
+  final String? tooltip;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppTheme.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x060F172A),
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: IconButton(
+        tooltip: tooltip,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+        icon: Icon(icon, size: 18, color: color),
+        onPressed: onPressed,
       ),
     );
   }

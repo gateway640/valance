@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/layout/sheet_layout.dart';
@@ -122,12 +123,12 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.save_alt_rounded, size: 18),
+                leading: const Icon(LucideIcons.download, size: 18),
                 title: Text('Save $fileName'),
                 onTap: () => Navigator.of(ctx).pop('save'),
               ),
               ListTile(
-                leading: const Icon(Icons.share_outlined, size: 18),
+                leading: const Icon(LucideIcons.share2, size: 18),
                 title: Text('Share $fileName'),
                 onTap: () => Navigator.of(ctx).pop('share'),
               ),
@@ -172,7 +173,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
             if (overviewAsync.value != null)
               AppActionMenu<String>(
                 tooltip: 'Export & share',
-                icon: Icons.ios_share_rounded,
+                icon: LucideIcons.share2,
                 onSelected: (fmt) =>
                     _export(context, overviewAsync.value!, fmt),
                 entries: const [
@@ -180,22 +181,22 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                     value: 'bundle',
                     label: 'Share exam package (.valance)',
                     subtitle: 'Exam, keys, students & scripts',
-                    icon: Icons.share_outlined,
+                    icon: LucideIcons.share2,
                   ),
                   AppMenuEntry(
                     value: 'xlsx',
                     label: 'Export Excel (.xlsx)',
-                    icon: Icons.table_chart_outlined,
+                    icon: LucideIcons.fileSpreadsheet,
                   ),
                   AppMenuEntry(
                     value: 'csv',
                     label: 'Export CSV (.csv)',
-                    icon: Icons.description_outlined,
+                    icon: LucideIcons.fileText,
                   ),
                   AppMenuEntry(
                     value: 'pdf',
                     label: 'Export PDF report',
-                    icon: Icons.picture_as_pdf_outlined,
+                    icon: LucideIcons.fileText,
                   ),
                 ],
               ),
@@ -214,7 +215,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
             builder: (overview) {
               if (overview == null) {
                 return const EmptyStateView(
-                  icon: Icons.leaderboard_outlined,
+                  icon: LucideIcons.trophy,
                   title: 'Exam not found',
                   subtitle: 'Unable to load results.',
                 );
@@ -300,7 +301,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                                     overview,
                                   ),
                                   icon: const Icon(
-                                    Icons.verified_outlined,
+                                    LucideIcons.badgeCheck,
                                     size: 17,
                                   ),
                                   label: Text(
@@ -319,7 +320,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                                   ),
                                   onPressed: () => context
                                       .push('/exams/${widget.examId}/send'),
-                                  icon: const Icon(Icons.send_outlined, size: 17),
+                                  icon: const Icon(LucideIcons.send, size: 17),
                                   label: const Text('Send parent reports'),
                                 ),
                               ),
@@ -339,7 +340,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                             child: Row(
                               children: const [
                                 Icon(
-                                  Icons.check_circle_outline_rounded,
+                                  LucideIcons.circleCheck,
                                   size: 15,
                                   color: AppTheme.emerald,
                                 ),
@@ -376,7 +377,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                         // 1. Rank List
                         overview.rankedResults.isEmpty
                             ? const EmptyStateView(
-                                icon: Icons.bar_chart_outlined,
+                                icon: LucideIcons.chartColumn,
                                 title: 'No scored papers yet',
                                 subtitle:
                                     'Scan sheets and enter the answer key to view rankings.',
@@ -394,7 +395,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                                       decoration: const InputDecoration(
                                         hintText: 'Search PIN or student name',
                                         prefixIcon: Icon(
-                                          Icons.search_rounded,
+                                          LucideIcons.search,
                                           size: 18,
                                         ),
                                       ),
@@ -419,31 +420,42 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                                             MarksUtils.formatHundredths(
                                           rr.result.maxScore,
                                         );
-                                        return Card(
+                                        final (rankBg, rankFg) =
+                                            switch (rr.rank) {
+                                          1 => (
+                                              const Color(0xFFFEF3C7),
+                                              const Color(0xFFB45309),
+                                            ),
+                                          2 => (
+                                              const Color(0xFFE2E8F0),
+                                              const Color(0xFF334155),
+                                            ),
+                                          3 => (
+                                              const Color(0xFFFFEDD5),
+                                              const Color(0xFFC2410C),
+                                            ),
+                                          _ => (
+                                              AppTheme.surfaceMuted,
+                                              AppTheme.textSecondary,
+                                            ),
+                                        };
+                                        return AppCard(
                                           child: ListTile(
                                             leading: Container(
-                                              width: 36,
-                                              height: 36,
+                                              width: 40,
+                                              height: 40,
                                               decoration: BoxDecoration(
-                                                color: rr.rank <= 3
-                                                    ? AppTheme.primarySoft
-                                                    : AppTheme.surfaceMuted,
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                  AppRadius.sm,
-                                                ),
+                                                color: rankBg,
+                                                shape: BoxShape.circle,
                                               ),
                                               alignment: Alignment.center,
                                               child: Text(
                                                 '#${rr.rank}',
                                                 style: AppTheme.tabular(
                                                   TextStyle(
-                                                    fontWeight: FontWeight.w600,
+                                                    fontWeight: FontWeight.w700,
                                                     fontSize: 13,
-                                                    color: rr.rank <= 3
-                                                        ? AppTheme.primary
-                                                        : AppTheme
-                                                            .textSecondary,
+                                                    color: rankFg,
                                                   ),
                                                 ),
                                               ),
@@ -480,7 +492,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                                                   tooltip:
                                                       'Inspect answer sheet',
                                                   icon: const Icon(
-                                                    Icons.fact_check_outlined,
+                                                    LucideIcons.listChecks,
                                                     size: 19,
                                                   ),
                                                   onPressed: () => context.push(
@@ -500,7 +512,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                         // 2. Absent List
                         overview.absentStudents.isEmpty
                             ? const EmptyStateView(
-                                icon: Icons.how_to_reg_outlined,
+                                icon: LucideIcons.userCheck,
                                 title: 'Zero absent students',
                                 subtitle:
                                     'All assigned students have been scanned.',
@@ -512,19 +524,17 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                                     const SizedBox(height: AppSpace.xs),
                                 itemBuilder: (_, i) {
                                   final abs = overview.absentStudents[i];
-                                  return Card(
+                                  return AppCard(
                                     child: ListTile(
                                       leading: Container(
-                                        width: 36,
-                                        height: 36,
-                                        decoration: BoxDecoration(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: const BoxDecoration(
                                           color: AppTheme.surfaceMuted,
-                                          borderRadius: BorderRadius.circular(
-                                            AppRadius.sm,
-                                          ),
+                                          shape: BoxShape.circle,
                                         ),
                                         child: const Icon(
-                                          Icons.person_off_outlined,
+                                          LucideIcons.userX,
                                           size: 18,
                                           color: AppTheme.textSecondary,
                                         ),
@@ -626,7 +636,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                             ),
                             const SizedBox(height: AppSpace.xs),
                             for (final qa in qItems)
-                              Card(
+                              AppCard(
                                 margin: const EdgeInsets.only(bottom: AppSpace.xs),
                                 child: Padding(
                                   padding: const EdgeInsets.all(AppSpace.sm),
@@ -669,9 +679,11 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                                       ),
                                       const SizedBox(height: 6),
                                       ClipRRect(
-                                        borderRadius: BorderRadius.circular(2),
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.pill,
+                                        ),
                                         child: LinearProgressIndicator(
-                                          minHeight: 5,
+                                          minHeight: 6,
                                           backgroundColor: AppTheme.surfaceMuted,
                                           color: qa.accuracyPercent >= 60
                                               ? AppTheme.emerald
@@ -718,12 +730,12 @@ class _MetricBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.sm,
-        vertical: AppSpace.xs,
+        horizontal: 14,
+        vertical: 10,
       ),
       decoration: BoxDecoration(
         color: AppTheme.canvas,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         border: Border.all(color: AppTheme.border),
       ),
       child: Column(

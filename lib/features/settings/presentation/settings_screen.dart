@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/constants/app_constants.dart';
@@ -252,17 +253,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: AppSpace.sm),
 
             // Shared exam package import
-            Card(
+            Container(
+              decoration: AppTheme.cardDecoration(radius: AppRadius.md),
               child: Padding(
                 padding: const EdgeInsets.all(AppSpace.md),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Import shared exam (.valance)',
-                      style: Theme.of(context).textTheme.titleMedium,
+                    Row(
+                      children: [
+                        const AppIconBadge(
+                          icon: LucideIcons.packagePlus,
+                          color: AppTheme.emerald,
+                          background: AppTheme.emeraldSoft,
+                          size: 36,
+                          iconSize: 17,
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: Text(
+                            'Import shared exam (.valance)',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: AppSpace.xxs),
+                    const SizedBox(height: AppSpace.xs),
                     Text(
                       'Import a complete exam package shared by another lecturer, including keys, students, and scanned answer scripts.',
                       style: Theme.of(context).textTheme.bodySmall,
@@ -273,7 +289,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         context: context,
                         ref: ref,
                       ),
-                      icon: const Icon(Icons.file_download_outlined, size: 17),
+                      icon: const Icon(LucideIcons.download, size: 17),
                       label: const Text('Import .valance exam'),
                     ),
                   ],
@@ -283,15 +299,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: AppSpace.sm),
 
             // WhatsApp Template
-            Card(
+            Container(
+              decoration: AppTheme.cardDecoration(radius: AppRadius.md),
               child: Padding(
                 padding: const EdgeInsets.all(AppSpace.md),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'WhatsApp message template',
-                      style: Theme.of(context).textTheme.titleMedium,
+                    Row(
+                      children: [
+                        const AppIconBadge(
+                          icon: LucideIcons.messageCircle,
+                          size: 36,
+                          iconSize: 17,
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: Text(
+                            'WhatsApp message template',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: AppSpace.xs),
                     TextField(
@@ -322,7 +351,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ],
                     ),
                     const SizedBox(height: AppSpace.sm),
-                    Row(
+                    Wrap(
+                      spacing: AppSpace.xs,
+                      runSpacing: AppSpace.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         FilledButton.icon(
                           onPressed: () async {
@@ -337,10 +369,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               );
                             }
                           },
-                          icon: const Icon(Icons.save_outlined, size: 17),
+                          icon: const Icon(LucideIcons.save, size: 17),
                           label: const Text('Save template'),
                         ),
-                        const SizedBox(width: AppSpace.xs),
                         TextButton(
                           onPressed: () async {
                             _templateCtrl.text =
@@ -360,15 +391,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: AppSpace.sm),
 
             // App Lock
-            Card(
+            Container(
+              decoration: AppTheme.cardDecoration(radius: AppRadius.md),
               child: Padding(
                 padding: const EdgeInsets.all(AppSpace.md),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'App lock & privacy',
-                      style: Theme.of(context).textTheme.titleMedium,
+                    Row(
+                      children: [
+                        const AppIconBadge(
+                          icon: LucideIcons.lock,
+                          color: AppTheme.indigo,
+                          background: AppTheme.indigoSoft,
+                          size: 36,
+                          iconSize: 17,
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: Text(
+                            'App lock & privacy',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: AppSpace.xs),
                     lockAsync.when(
@@ -387,7 +433,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             children: [
                               OutlinedButton.icon(
                                 onPressed: _configurePin,
-                                icon: const Icon(Icons.lock_outline_rounded, size: 17),
+                                icon: const Icon(LucideIcons.lock, size: 17),
                                 label: Text(
                                   cfg.enabled ? 'Change PIN' : 'Enable app lock',
                                 ),
@@ -416,17 +462,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: AppSpace.sm),
 
             // Encrypted Backup & Restore
-            Card(
+            Container(
+              decoration: AppTheme.cardDecoration(radius: AppRadius.md),
               child: Padding(
                 padding: const EdgeInsets.all(AppSpace.md),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Encrypted device backup',
-                      style: Theme.of(context).textTheme.titleMedium,
+                    Row(
+                      children: [
+                        const AppIconBadge(
+                          icon: LucideIcons.shieldCheck,
+                          size: 36,
+                          iconSize: 17,
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: Text(
+                            'Encrypted device backup',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: AppSpace.xxs),
+                    const SizedBox(height: AppSpace.xs),
                     Text(
                       'Exports an AES-GCM encrypted snapshot of the entire local database, student photos, and scanned sheet PNGs.',
                       style: Theme.of(context).textTheme.bodySmall,
@@ -440,7 +499,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           onPressed:
                               settingsState.isLoading ? null : _exportBackup,
                           icon: const Icon(
-                            Icons.enhanced_encryption_outlined,
+                            LucideIcons.shieldCheck,
                             size: 17,
                           ),
                           label: const Text('Export backup'),
@@ -448,7 +507,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         OutlinedButton.icon(
                           onPressed:
                               settingsState.isLoading ? null : _restoreBackup,
-                          icon: const Icon(Icons.restore_page_outlined, size: 17),
+                          icon: const Icon(LucideIcons.rotateCcw, size: 17),
                           label: const Text('Restore backup'),
                         ),
                       ],
@@ -460,18 +519,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: AppSpace.sm),
 
             // Delete All Data
-            Container(
-              decoration: BoxDecoration(
-                color: AppTheme.dangerSoft,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(
-                  color: AppTheme.danger.withValues(alpha: 0.25),
-                ),
-              ),
+            AppCard(
+              color: AppTheme.dangerSoft,
+              borderColor: AppTheme.danger.withValues(alpha: 0.25),
+              elevated: false,
               child: ListTile(
-                leading: const Icon(
-                  Icons.delete_forever_outlined,
+                leading: AppIconBadge(
+                  icon: LucideIcons.trash2,
                   color: AppTheme.danger,
+                  background: Colors.white,
+                  size: 38,
+                  iconSize: 18,
                 ),
                 title: const Text(
                   'Delete all data',

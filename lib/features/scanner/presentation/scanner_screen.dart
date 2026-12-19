@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:vibration/vibration.dart';
 
@@ -1248,7 +1249,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
           return Scaffold(
             appBar: AppBar(title: const Text('Scanner')),
             body: const EmptyStateView(
-              icon: Icons.document_scanner_outlined,
+              icon: LucideIcons.scanLine,
               title: 'Exam not found',
               subtitle: 'Unable to open scanner.',
             ),
@@ -1315,9 +1316,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
                 IconButton(
                   tooltip: _autoCapture ? 'Auto-capture ON' : 'Manual capture',
                   icon: Icon(
-                    _autoCapture
-                        ? Icons.bolt_rounded
-                        : Icons.touch_app_outlined,
+                    _autoCapture ? LucideIcons.zap : LucideIcons.hand,
                     color: _autoCapture
                         ? const Color(0xFF4ADE80)
                         : const Color(0xFF9CA3AF),
@@ -1333,9 +1332,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
                 IconButton(
                   tooltip: 'Flashlight',
                   icon: Icon(
-                    _torchOn
-                        ? Icons.flashlight_on_rounded
-                        : Icons.flashlight_off_outlined,
+                    _torchOn ? LucideIcons.flashlight : LucideIcons.flashlightOff,
                     color: _torchOn ? Colors.amberAccent : Colors.white70,
                   ),
                   onPressed: _toggleTorch,
@@ -1343,7 +1340,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
               IconButton(
                 tooltip: 'Diagnostics',
                 icon: Icon(
-                  Icons.analytics_outlined,
+                  LucideIcons.activity,
                   color: _showDebugOverlay
                       ? const Color(0xFF60A5FA)
                       : Colors.white70,
@@ -1353,7 +1350,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
               ),
               IconButton(
                 tooltip: 'Review queue',
-                icon: const Icon(Icons.fact_check_outlined, color: Colors.white70),
+                icon: const Icon(LucideIcons.listChecks, color: Colors.white70),
                 onPressed: () => context.push('/exams/${exam.id}/review'),
               ),
             ],
@@ -1473,7 +1470,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(
-                            Icons.document_scanner_outlined,
+                            LucideIcons.scanLine,
                             size: 32,
                             color: Color(0xFF9CA3AF),
                           ),
@@ -1553,12 +1550,12 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
                       onTap: () => context.push('/exams/${exam.id}/review'),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
+                          horizontal: 12,
+                          vertical: 6,
                         ),
                         decoration: BoxDecoration(
                           color: const Color(0xFF1E2430),
-                          borderRadius: BorderRadius.circular(AppRadius.xs),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
                           border: Border.all(color: const Color(0xFF313A4A)),
                         ),
                         child: Text(
@@ -1582,14 +1579,14 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
                         }),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
+                            horizontal: 12,
+                            vertical: 6,
                           ),
                           decoration: BoxDecoration(
                             color: _autoCapture
                                 ? const Color(0xFF14532D)
                                 : const Color(0xFF1E2430),
-                            borderRadius: BorderRadius.circular(AppRadius.xs),
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
                             border: Border.all(
                               color: _autoCapture
                                   ? const Color(0xFF22C55E)
@@ -1601,8 +1598,8 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
                             children: [
                               Icon(
                                 _autoCapture
-                                    ? Icons.bolt_rounded
-                                    : Icons.touch_app_outlined,
+                                    ? LucideIcons.zap
+                                    : LucideIcons.hand,
                                 size: 14,
                                 color: _autoCapture
                                     ? const Color(0xFF4ADE80)
@@ -1631,14 +1628,15 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
                     Expanded(
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
+                          shape: const StadiumBorder(),
                           backgroundColor: const Color(0xFF1E2430),
                           foregroundColor: Colors.white,
                           side: const BorderSide(color: Color(0xFF313A4A)),
-                          minimumSize: const Size.fromHeight(46),
+                          minimumSize: const Size.fromHeight(48),
                         ),
                         onPressed:
                             _isBusy ? null : () => _importFromGallery(exam),
-                        icon: const Icon(Icons.photo_library_outlined, size: 18),
+                        icon: const Icon(LucideIcons.images, size: 18),
                         label: const Text('Upload Photo'),
                       ),
                     ),
@@ -1647,14 +1645,15 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
                       Expanded(
                         child: FilledButton.icon(
                           style: FilledButton.styleFrom(
+                            shape: const StadiumBorder(),
                             backgroundColor: AppTheme.primary,
                             foregroundColor: Colors.white,
-                            minimumSize: const Size.fromHeight(46),
+                            minimumSize: const Size.fromHeight(48),
                           ),
                           onPressed: _isBusy
                               ? null
                               : () => _captureAndScanFullRes(exam),
-                          icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                          icon: const Icon(LucideIcons.camera, size: 18),
                           label: const Text('Capture'),
                         ),
                       ),
@@ -1780,7 +1779,7 @@ class _CroppedReviewBody extends StatelessWidget {
                   ),
                   IconButton(
                     tooltip: 'Diagnostics',
-                    icon: const Icon(Icons.analytics_outlined),
+                    icon: const Icon(LucideIcons.activity),
                     onPressed: onToggleDebug,
                   ),
                 ],
@@ -1803,7 +1802,7 @@ class _CroppedReviewBody extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const Icon(
-                          Icons.warning_amber_rounded,
+                          LucideIcons.triangleAlert,
                           size: 48,
                           color: AppTheme.danger,
                         ),
@@ -1896,20 +1895,20 @@ class _CroppedReviewBody extends StatelessWidget {
                                 value: s,
                                 label: 'Set $s',
                                 icon: review.setName == s
-                                    ? Icons.check_circle_outline_rounded
-                                    : Icons.radio_button_unchecked_rounded,
+                                    ? LucideIcons.circleCheck
+                                    : LucideIcons.circle,
                               ),
                             )
                             .toList(),
                         child: Container(
                           margin: const EdgeInsets.only(right: AppSpace.xxs),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpace.xs,
+                            horizontal: 10,
                             vertical: 5,
                           ),
                           decoration: BoxDecoration(
                             color: AppTheme.primarySoft,
-                            borderRadius: BorderRadius.circular(AppRadius.xs),
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
                             border: Border.all(
                               color: AppTheme.primary.withValues(alpha: 0.25),
                             ),
@@ -1927,7 +1926,7 @@ class _CroppedReviewBody extends StatelessWidget {
                               ),
                               const SizedBox(width: 2),
                               const Icon(
-                                Icons.keyboard_arrow_down_rounded,
+                                LucideIcons.chevronDown,
                                 size: 15,
                                 color: AppTheme.primary,
                               ),
@@ -1938,13 +1937,13 @@ class _CroppedReviewBody extends StatelessWidget {
                     IconButton(
                       tooltip:
                           review.savedScanId != null ? 'Undo & retake' : 'Retake',
-                      icon: const Icon(Icons.refresh_rounded),
+                      icon: const Icon(LucideIcons.refreshCw),
                       onPressed: isBusy ? null : onRetake,
                     ),
                     IconButton(
                       tooltip: 'Diagnostics',
                       icon: Icon(
-                        Icons.analytics_outlined,
+                        LucideIcons.activity,
                         color: showDebugOverlay
                             ? AppTheme.primary
                             : AppTheme.textSecondary,
@@ -2049,15 +2048,15 @@ class _CroppedReviewBody extends StatelessWidget {
                       item.isFlag ? AppTheme.warningSoft : AppTheme.dangerSoft;
                   return InkWell(
                     onTap: () => onTapQuestion(item.q),
-                    borderRadius: BorderRadius.circular(AppRadius.xs),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: 10,
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
                         color: bg,
-                        borderRadius: BorderRadius.circular(AppRadius.xs),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
                         border: Border.all(color: fg.withValues(alpha: 0.25)),
                       ),
                       alignment: Alignment.center,
@@ -2082,6 +2081,13 @@ class _CroppedReviewBody extends StatelessWidget {
             decoration: const BoxDecoration(
               color: AppTheme.surface,
               border: Border(top: BorderSide(color: AppTheme.border)),
+              boxShadow: [
+                BoxShadow(
+                  color: Color(0x0A0F172A),
+                  blurRadius: 14,
+                  offset: Offset(0, -4),
+                ),
+              ],
             ),
             padding: const EdgeInsets.fromLTRB(
               AppSpace.md,
@@ -2106,19 +2112,20 @@ class _CroppedReviewBody extends StatelessWidget {
                         ),
                       ),
                     ),
+                    const SizedBox(width: AppSpace.xs),
                     InkWell(
                       onTap: onAssignStudent,
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpace.sm,
-                          vertical: 6,
+                          horizontal: 12,
+                          vertical: 7,
                         ),
                         decoration: BoxDecoration(
                           color: review.savedScanId != null
                               ? AppTheme.surfaceMuted
                               : AppTheme.warningSoft,
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
                           border: Border.all(
                             color: review.savedScanId != null
                                 ? AppTheme.border
@@ -2130,8 +2137,8 @@ class _CroppedReviewBody extends StatelessWidget {
                           children: [
                             Icon(
                               review.savedScanId != null
-                                  ? Icons.person_outline_rounded
-                                  : Icons.person_add_outlined,
+                                  ? LucideIcons.user
+                                  : LucideIcons.userPlus,
                               size: 15,
                               color: review.savedScanId != null
                                   ? AppTheme.textSecondary
@@ -2185,9 +2192,10 @@ class _CroppedReviewBody extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpace.sm),
                 SizedBox(
-                  height: 46,
+                  height: 48,
                   child: FilledButton(
                     style: FilledButton.styleFrom(
+                      shape: const StadiumBorder(),
                       backgroundColor: AppTheme.primary,
                       foregroundColor: Colors.white,
                     ),
@@ -2672,7 +2680,7 @@ class _StudentPickerDialogState extends State<_StudentPickerDialog> {
               autofocus: false,
               decoration: const InputDecoration(
                 hintText: 'Search PIN or name',
-                prefixIcon: Icon(Icons.search_rounded, size: 18),
+                prefixIcon: Icon(LucideIcons.search, size: 18),
               ),
               onChanged: (v) => setState(() => _query = v.trim()),
             ),

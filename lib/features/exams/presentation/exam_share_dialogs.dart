@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../app/providers.dart';
@@ -135,12 +136,12 @@ Future<void> showShareExamPackageDialog({
           actions: [
             OutlinedButton.icon(
               onPressed: busy ? null : () => runExport(false),
-              icon: const Icon(Icons.save_alt_rounded, size: 17),
+              icon: const Icon(LucideIcons.download, size: 17),
               label: const Text('Save file'),
             ),
             FilledButton.icon(
               onPressed: busy ? null : () => runExport(true),
-              icon: const Icon(Icons.share_outlined, size: 17),
+              icon: const Icon(LucideIcons.share2, size: 17),
               label: const Text('Share'),
             ),
           ],
@@ -305,7 +306,7 @@ Future<void> showImportExamPackageFlow({
             ),
             FilledButton.icon(
               onPressed: busy ? null : runImport,
-              icon: const Icon(Icons.download_done_rounded, size: 17),
+              icon: const Icon(LucideIcons.check, size: 17),
               label: const Text('Import exam'),
             ),
           ],

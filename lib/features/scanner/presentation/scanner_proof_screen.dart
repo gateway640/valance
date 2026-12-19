@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:printing/printing.dart';
 
 import '../../../app/providers.dart';
@@ -208,7 +209,8 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
+          Container(
+            decoration: AppTheme.cardDecoration(radius: AppRadius.md),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -246,21 +248,21 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
                     children: [
                       FilledButton.icon(
                         onPressed: _busy ? null : _exportSamplePdf,
-                        icon: const Icon(Icons.picture_as_pdf),
+                        icon: const Icon(LucideIcons.fileText, size: 17),
                         label: const Text('Export Sample PDF'),
                       ),
                       FilledButton.tonalIcon(
                         onPressed: _busy
                             ? null
                             : () => _testPhotoScan(fromRasterSample: false),
-                        icon: const Icon(Icons.photo_library_outlined),
+                        icon: const Icon(LucideIcons.images, size: 17),
                         label: const Text('Scan Printed Photo'),
                       ),
                       OutlinedButton.icon(
                         onPressed: _busy
                             ? null
                             : () => _testPhotoScan(fromRasterSample: true),
-                        icon: const Icon(Icons.auto_awesome_outlined),
+                        icon: const Icon(LucideIcons.sparkles, size: 17),
                         label: const Text('Self-Test Sample Sheet'),
                       ),
                     ],

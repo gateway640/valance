@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
@@ -212,7 +213,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
         appBar: AppBar(
           title: const Text('Import students'),
           leading: IconButton(
-            icon: const Icon(Icons.close_rounded),
+            icon: const Icon(LucideIcons.x),
             onPressed: _busy ? null : () => Navigator.of(context).pop(),
           ),
           actions: [
@@ -230,7 +231,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                             color: Colors.white,
                           ),
                         )
-                      : const Icon(Icons.check_rounded, size: 17),
+                      : const Icon(LucideIcons.check, size: 17),
                   label: Text(
                     _busy
                         ? 'Importing'
@@ -293,7 +294,8 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                       )
                     : const SizedBox.shrink(),
               ),
-              Card(
+              Container(
+                decoration: AppTheme.cardDecoration(radius: AppRadius.md),
                 child: Padding(
                   padding: const EdgeInsets.all(AppSpace.md),
                   child: Column(
@@ -316,14 +318,14 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                           FilledButton.icon(
                             onPressed: _busy ? null : _pickTabularFile,
                             icon: const Icon(
-                              Icons.upload_file_outlined,
+                              LucideIcons.upload,
                               size: 17,
                             ),
                             label: Text(_fileName ?? 'Choose CSV / Excel'),
                           ),
                           OutlinedButton.icon(
                             onPressed: _busy ? null : _pickPhotoZip,
-                            icon: const Icon(Icons.folder_zip_outlined, size: 17),
+                            icon: const Icon(LucideIcons.fileArchive, size: 17),
                             label: Text(
                               _zipName == null
                                   ? 'Optional photos ZIP'
@@ -334,7 +336,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                             onPressed: _busy
                                 ? null
                                 : () => _downloadTemplate(xlsx: false),
-                            icon: const Icon(Icons.download_outlined, size: 17),
+                            icon: const Icon(LucideIcons.download, size: 17),
                             label: const Text('CSV template'),
                           ),
                           TextButton.icon(
@@ -342,7 +344,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                                 ? null
                                 : () => _downloadTemplate(xlsx: true),
                             icon: const Icon(
-                              Icons.table_chart_outlined,
+                              LucideIcons.fileSpreadsheet,
                               size: 17,
                             ),
                             label: const Text('Excel template'),
@@ -368,7 +370,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                     child: Row(
                       children: [
                         const Icon(
-                          Icons.error_outline_rounded,
+                          LucideIcons.circleAlert,
                           color: AppTheme.danger,
                           size: 18,
                         ),
@@ -381,7 +383,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                         ),
                         IconButton(
                           icon: const Icon(
-                            Icons.close_rounded,
+                            LucideIcons.x,
                             size: 16,
                             color: AppTheme.danger,
                           ),
@@ -393,7 +395,8 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                 ),
               if (_parsedFile != null) ...[
                 const SizedBox(height: AppSpace.sm),
-                Card(
+                Container(
+                  decoration: AppTheme.cardDecoration(radius: AppRadius.md),
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpace.md),
                     child: Column(
@@ -441,7 +444,8 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
               ],
               if (preview != null) ...[
                 const SizedBox(height: AppSpace.sm),
-                Card(
+                Container(
+                  decoration: AppTheme.cardDecoration(radius: AppRadius.md),
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpace.md),
                     child: Column(
@@ -503,8 +507,8 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                                   children: [
                                     Icon(
                                       r.isValid
-                                          ? Icons.check_circle_outline_rounded
-                                          : Icons.error_outline_rounded,
+                                          ? LucideIcons.circleCheck
+                                          : LucideIcons.circleAlert,
                                       size: 17,
                                       color: r.isValid
                                           ? AppTheme.emerald
@@ -523,7 +527,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                                     ),
                                     if (r.consent)
                                       const Icon(
-                                        Icons.chat_outlined,
+                                        LucideIcons.messageCircle,
                                         size: 15,
                                         color: AppTheme.textMuted,
                                       ),

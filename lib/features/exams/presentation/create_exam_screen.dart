@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
@@ -26,6 +27,7 @@ class CreateExamScreen extends ConsumerStatefulWidget {
 class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
   static const int _eamcetQuestions = 160;
   static const int _eamcetOptions = 4;
+  static const int _eamcetSetCount = 0;
   static const String _eamcetType = 'EAMCET';
   static const _subjectSuggestions = ['MPC', 'BiPC', 'Mathematics', 'Physics', 'Chemistry'];
 
@@ -37,7 +39,6 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
   final _studentSearchCtrl = TextEditingController();
 
   DateTime _examDate = DateTime.now();
-  int _setCount = 0; // 0 = None, 2 = A-B, 3 = A-C, 4 = A-D
   SheetCodeType _codeType = SheetCodeType.qr;
   bool _includePhoto = false;
 
@@ -100,7 +101,7 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
         examDate: _examDate,
         questionCount: _eamcetQuestions,
         optionCount: _eamcetOptions,
-        setCount: _setCount,
+        setCount: _eamcetSetCount,
         codeType: _codeType,
         includePhoto: _includePhoto,
         sections: [
@@ -151,29 +152,36 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
             color: AppTheme.surface,
             border: Border(top: BorderSide(color: AppTheme.border)),
           ),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
                       '${_selectedStudentIds.length} students',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: AppTheme.tabular(
                         Theme.of(context).textTheme.titleMedium,
                       ),
                     ),
-                    Text(
-                      'EAMCET · 160Q × 4 opts',
-                      style: AppTheme.tabular(
-                        Theme.of(context).textTheme.labelSmall,
-                      ),
+                  ),
+                  const SizedBox(width: AppSpace.xs),
+                  Text(
+                    'EAMCET · 160Q × 4 opts',
+                    style: AppTheme.tabular(
+                      Theme.of(context).textTheme.labelSmall,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
+              const SizedBox(height: AppSpace.xs),
               FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(46),
+                ),
                 onPressed: _submitting ? null : () => _createExam(allStudents),
                 icon: _submitting
                     ? const SizedBox(
@@ -184,7 +192,7 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
                           color: Colors.white,
                         ),
                       )
-                    : const Icon(Icons.check_rounded, size: 18),
+                    : const Icon(LucideIcons.check, size: 18),
                 label: const Text('Create & preview sheets'),
               ),
             ],
@@ -201,21 +209,24 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
           ),
           children: [
             // 1. Exam details & EAMCET settings
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpace.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Wrap(
-                      spacing: AppSpace.xs,
-                      runSpacing: AppSpace.xs,
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+            AppCard(
+              padding: const EdgeInsets.all(AppSpace.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                    Row(
                       children: [
-                        Text(
-                          'Exam details',
-                          style: Theme.of(context).textTheme.titleMedium,
+                        const AppIconBadge(
+                          icon: LucideIcons.fileText,
+                          size: 36,
+                          iconSize: 17,
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: Text(
+                            'Exam details',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
                         ),
                         const AppStatusTag(
                           label: 'EAMCET · 160Q · A–D',
@@ -265,7 +276,7 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
                         );
                         if (picked != null) setState(() => _examDate = picked);
                       },
-                      icon: const Icon(Icons.calendar_today_outlined, size: 17),
+                      icon: const Icon(LucideIcons.calendar, size: 17),
                       label: Text('Exam date: $dateStr'),
                     ),
                     const SizedBox(height: AppSpace.md),
@@ -299,47 +310,28 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
                       ],
                     ),
                     const SizedBox(height: AppSpace.sm),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppSelectField<int>(
-                            label: 'Paper sets',
-                            value: _setCount,
-                            options: const [
-                              AppSelectOption(value: 0, label: 'None (Single)'),
-                              AppSelectOption(value: 2, label: '2 Sets (A–B)'),
-                              AppSelectOption(value: 3, label: '3 Sets (A–C)'),
-                              AppSelectOption(value: 4, label: '4 Sets (A–D)'),
-                            ],
-                            onChanged: (v) => setState(() => _setCount = v),
-                          ),
+                    AppSelectField<SheetCodeType>(
+                      label: 'Sheet code',
+                      prefixIcon: LucideIcons.scanLine,
+                      value: _codeType,
+                      options: const [
+                        AppSelectOption(
+                          value: SheetCodeType.qr,
+                          label: 'QR Code',
                         ),
-                        const SizedBox(width: AppSpace.sm),
-                        Expanded(
-                          child: AppSelectField<SheetCodeType>(
-                            label: 'Sheet code',
-                            value: _codeType,
-                            options: const [
-                              AppSelectOption(
-                                value: SheetCodeType.qr,
-                                label: 'QR Code',
-                              ),
-                              AppSelectOption(
-                                value: SheetCodeType.code128,
-                                label: 'Code 128',
-                              ),
-                            ],
-                            onChanged: (v) {
-                              setState(() {
-                                _codeType = v;
-                                if (_codeType == SheetCodeType.code128) {
-                                  _includePhoto = false;
-                                }
-                              });
-                            },
-                          ),
+                        AppSelectOption(
+                          value: SheetCodeType.code128,
+                          label: 'Code 128',
                         ),
                       ],
+                      onChanged: (v) {
+                        setState(() {
+                          _codeType = v;
+                          if (_codeType == SheetCodeType.code128) {
+                            _includePhoto = false;
+                          }
+                        });
+                      },
                     ),
                     const SizedBox(height: AppSpace.xs),
                     SwitchListTile(
@@ -363,20 +355,26 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
                           : (v) => setState(() => _includePhoto = v),
                     ),
                   ],
-                ),
               ),
             ),
             const SizedBox(height: AppSpace.sm),
 
             // 2. Assigned students roster
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpace.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+            AppCard(
+              padding: const EdgeInsets.all(AppSpace.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                     Row(
                       children: [
+                        const AppIconBadge(
+                          icon: LucideIcons.users,
+                          color: AppTheme.indigo,
+                          background: AppTheme.indigoSoft,
+                          size: 36,
+                          iconSize: 17,
+                        ),
+                        const SizedBox(width: AppSpace.sm),
                         Expanded(
                           child: Text(
                             'Students (${_selectedStudentIds.length}/${allStudents.length})',
@@ -397,7 +395,6 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
                     const SizedBox(height: AppSpace.xs),
                     _buildStudentsBody(studentsAsync),
                   ],
-                ),
               ),
             ),
           ],
@@ -420,7 +417,7 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
     final allStudents = studentsAsync.value ?? const <Student>[];
     if (allStudents.isEmpty) {
       return EmptyStateView(
-        icon: Icons.groups_outlined,
+        icon: LucideIcons.users,
         title: 'No students yet',
         subtitle: 'Import or add students before creating sheets.',
         actionLabel: 'Go to Students',
@@ -476,7 +473,7 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
           controller: _studentSearchCtrl,
           decoration: const InputDecoration(
             hintText: 'Filter students by PIN or name',
-            prefixIcon: Icon(Icons.search_rounded, size: 18),
+            prefixIcon: Icon(LucideIcons.search, size: 18),
           ),
           onChanged: (v) => setState(() => _studentSearch = v.trim()),
         ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/constants/app_constants.dart';
 import '../core/theme/app_theme.dart';
@@ -114,17 +115,17 @@ class _AppLockGateState extends ConsumerState<_AppLockGate> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 60,
-                    height: 60,
+                    width: 64,
+                    height: 64,
                     decoration: BoxDecoration(
                       color: AppTheme.primarySoft,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      shape: BoxShape.circle,
                       border: Border.all(
                         color: AppTheme.primary.withValues(alpha: 0.2),
                       ),
                     ),
                     child: const Icon(
-                      Icons.lock_outline_rounded,
+                      LucideIcons.lock,
                       size: 26,
                       color: AppTheme.primary,
                     ),
@@ -149,7 +150,7 @@ class _AppLockGateState extends ConsumerState<_AppLockGate> {
                     decoration: InputDecoration(
                       labelText: 'PIN',
                       errorText: _error,
-                      prefixIcon: const Icon(Icons.pin_outlined, size: 18),
+                      prefixIcon: const Icon(LucideIcons.hash, size: 18),
                     ),
                     onSubmitted: (_) => _verifyPin(),
                   ),
@@ -165,7 +166,7 @@ class _AppLockGateState extends ConsumerState<_AppLockGate> {
                     const SizedBox(height: AppSpace.sm),
                     TextButton.icon(
                       onPressed: _tryBiometric,
-                      icon: const Icon(Icons.fingerprint_rounded, size: 18),
+                      icon: const Icon(LucideIcons.fingerprint, size: 18),
                       label: const Text('Use biometrics'),
                     ),
                   ],

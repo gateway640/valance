@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme/app_theme.dart';
 
@@ -66,7 +67,7 @@ class AppSelectField<T> extends StatelessWidget {
               ? Icon(prefixIcon, size: 17, color: AppTheme.textSecondary)
               : null,
           suffixIcon: Icon(
-            Icons.keyboard_arrow_down_rounded,
+            LucideIcons.chevronDown,
             size: 18,
             color: enabled ? AppTheme.textSecondary : AppTheme.textMuted,
           ),
@@ -157,7 +158,7 @@ class _AppSelectPickerSheetState<T> extends State<_AppSelectPickerSheet<T>> {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 18),
+                    icon: const Icon(LucideIcons.x, size: 18),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -176,7 +177,7 @@ class _AppSelectPickerSheetState<T> extends State<_AppSelectPickerSheet<T>> {
                   autofocus: false,
                   decoration: const InputDecoration(
                     hintText: 'Filter options',
-                    prefixIcon: Icon(Icons.search_rounded, size: 18),
+                    prefixIcon: Icon(LucideIcons.search, size: 18),
                   ),
                   onChanged: (v) => setState(() => _query = v.trim()),
                 ),
@@ -253,7 +254,7 @@ class _AppSelectPickerSheetState<T> extends State<_AppSelectPickerSheet<T>> {
                           ),
                           if (selected)
                             const Icon(
-                              Icons.check_rounded,
+                              LucideIcons.check,
                               size: 18,
                               color: AppTheme.primary,
                             ),
@@ -294,7 +295,7 @@ class AppActionMenu<T> extends StatelessWidget {
     super.key,
     required this.entries,
     required this.onSelected,
-    this.icon = Icons.more_vert_rounded,
+    this.icon = LucideIcons.ellipsisVertical,
     this.tooltip = 'Options',
     this.iconColor,
     this.child,
@@ -436,7 +437,7 @@ class AppDialog extends StatelessWidget {
                   ),
                   IconButton(
                     tooltip: 'Close',
-                    icon: const Icon(Icons.close_rounded, size: 18),
+                    icon: const Icon(LucideIcons.x, size: 18),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -515,7 +516,7 @@ Future<bool> showAppConfirmDialog({
   return result == true;
 }
 
-/// Clean non-pill semantic status tag (`6px` radius with subtle border).
+/// Clean fully rounded semantic status pill with subtle hairline border.
 class AppStatusTag extends StatelessWidget {
   const AppStatusTag({
     super.key,
@@ -534,12 +535,12 @@ class AppStatusTag extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.xs,
-        vertical: AppSpace.xxs,
+        horizontal: 10,
+        vertical: 4,
       ),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(AppRadius.xs),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
         border: Border.all(
           color: borderColor ?? foreground.withValues(alpha: 0.2),
         ),
@@ -550,7 +551,7 @@ class AppStatusTag extends StatelessWidget {
           TextStyle(
             color: foreground,
             fontSize: 11.5,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
@@ -558,7 +559,7 @@ class AppStatusTag extends StatelessWidget {
   }
 }
 
-/// Crisp nested-radius segmented control (`8px` container, `6px` active tab).
+/// Clean fully rounded pill segmented control.
 class AppSegmentSwitch<T> extends StatelessWidget {
   const AppSegmentSwitch({
     super.key,
@@ -577,7 +578,7 @@ class AppSegmentSwitch<T> extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: AppTheme.surfaceMuted,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
         border: Border.all(color: AppTheme.border),
       ),
       child: Row(
@@ -590,16 +591,25 @@ class AppSegmentSwitch<T> extends StatelessWidget {
                 duration: AppTheme.fastDuration,
                 curve: AppTheme.easeCurve,
                 padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpace.sm,
-                  vertical: 5,
+                  horizontal: 14,
+                  vertical: 6,
                 ),
                 decoration: BoxDecoration(
                   color: opt.value == selected
                       ? AppTheme.surface
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(AppRadius.xs),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
                   border: opt.value == selected
                       ? Border.all(color: AppTheme.border)
+                      : null,
+                  boxShadow: opt.value == selected
+                      ? const [
+                          BoxShadow(
+                            color: Color(0x0A0F172A),
+                            blurRadius: 4,
+                            offset: Offset(0, 1),
+                          ),
+                        ]
                       : null,
                 ),
                 child: Text(

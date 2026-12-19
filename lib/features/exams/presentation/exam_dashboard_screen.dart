@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/constants/app_constants.dart';
@@ -33,7 +34,7 @@ class ExamDashboardScreen extends ConsumerWidget {
           if (examAsync.value != null)
             IconButton(
               tooltip: 'Share exam package (.valance)',
-              icon: const Icon(Icons.share_outlined),
+              icon: const Icon(LucideIcons.share2),
               onPressed: () => showShareExamPackageDialog(
                 context: context,
                 ref: ref,
@@ -79,23 +80,23 @@ class ExamDashboardScreen extends ConsumerWidget {
                   value: 'share',
                   label: 'Share package (.valance)',
                   subtitle: 'Exam, keys, students & answer scripts',
-                  icon: Icons.share_outlined,
+                  icon: LucideIcons.share2,
                 ),
                 AppMenuEntry(
                   value: 'duplicate',
                   label: 'Duplicate exam',
                   subtitle: 'Reuse sections, students & keys',
-                  icon: Icons.content_copy_outlined,
+                  icon: LucideIcons.copy,
                 ),
                 AppMenuEntry(
                   value: 'marking',
                   label: 'Edit marking rules',
-                  icon: Icons.tune_rounded,
+                  icon: LucideIcons.slidersHorizontal,
                 ),
                 AppMenuEntry(
                   value: 'delete',
                   label: 'Delete exam',
-                  icon: Icons.delete_outline_rounded,
+                  icon: LucideIcons.trash2,
                   destructive: true,
                 ),
               ],
@@ -108,7 +109,7 @@ class ExamDashboardScreen extends ConsumerWidget {
           builder: (exam) {
             if (exam == null) {
               return const EmptyStateView(
-                icon: Icons.assignment_late_outlined,
+                icon: LucideIcons.fileWarning,
                 title: 'Exam not found',
                 subtitle: 'This exam may have been deleted.',
               );
@@ -120,11 +121,16 @@ class ExamDashboardScreen extends ConsumerWidget {
             final progress = progressAsync.value;
             final flagTotal = (progress?.flaggedScansCount ?? 0) +
                 (progress?.incompleteScansCount ?? 0);
+            final scanFraction = (progress == null || progress.assignedStudents == 0)
+                ? 0.0
+                : (progress.scannedStudentsCount / progress.assignedStudents)
+                    .clamp(0.0, 1.0);
 
             return ListView(
               padding: const EdgeInsets.all(AppSpace.md),
               children: [
-                Card(
+                Container(
+                  decoration: AppTheme.cardDecoration(radius: AppRadius.lg),
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpace.md),
                     child: Column(
@@ -135,46 +141,91 @@ class ExamDashboardScreen extends ConsumerWidget {
                             Expanded(
                               child: Text(
                                 '${exam.subject} • ${exam.type}',
-                                style: Theme.of(context).textTheme.titleMedium,
+                                style: Theme.of(context).textTheme.titleLarge,
                               ),
                             ),
                             ExamStatusBadge(status: status),
                           ],
                         ),
-                        const SizedBox(height: AppSpace.xs),
+                        const SizedBox(height: 4),
                         Text(
                           '$dateStr  •  Code ${exam.code}  •  '
-                          '${exam.questionCount}Q × ${exam.optionCount} options'
-                          '${exam.setCount > 0 ? " • ${exam.setCount} sets" : ""}',
+                          '${exam.questionCount}Q × ${exam.optionCount} options',
                           style: AppTheme.tabular(
                             Theme.of(context).textTheme.bodySmall,
                           ),
                         ),
-                        const SizedBox(height: AppSpace.sm),
-                        Row(
-                          children: [
-                            Icon(
-                              isLocked
-                                  ? Icons.lock_outline_rounded
-                                  : Icons.lock_open_rounded,
-                              size: 15,
-                              color: isLocked
-                                  ? AppTheme.primary
-                                  : AppTheme.textMuted,
-                            ),
-                            const SizedBox(width: AppSpace.xs),
-                            Expanded(
-                              child: Text(
-                                isLocked
-                                    ? 'Sheet layout locked after export. Keys and marking stay editable.'
-                                    : 'Draft mode. Export sheets to lock layout.',
-                                style: Theme.of(context).textTheme.bodySmall,
+                        if (progress != null && progress.assignedStudents > 0) ...[
+                          const SizedBox(height: AppSpace.sm),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Scan progress',
+                                style: Theme.of(context).textTheme.labelSmall,
                               ),
+                              Text(
+                                '${progress.scannedStudentsCount} / ${progress.assignedStudents} papers',
+                                style: AppTheme.tabular(
+                                  Theme.of(context)
+                                      .textTheme
+                                      .labelSmall
+                                      ?.copyWith(
+                                        color: AppTheme.textPrimary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                            child: LinearProgressIndicator(
+                              minHeight: 7,
+                              value: scanFraction,
+                              backgroundColor: AppTheme.surfaceMuted,
+                              color: status == ExamStatus.approved
+                                  ? AppTheme.emerald
+                                  : AppTheme.primary,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                         const SizedBox(height: AppSpace.sm),
-                        const Divider(height: 1),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpace.sm,
+                            vertical: AppSpace.xs,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isLocked
+                                ? AppTheme.primarySoft
+                                : AppTheme.surfaceMuted,
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                isLocked
+                                    ? LucideIcons.lock
+                                    : LucideIcons.lockOpen,
+                                size: 15,
+                                color: isLocked
+                                    ? AppTheme.primary
+                                    : AppTheme.textMuted,
+                              ),
+                              const SizedBox(width: AppSpace.xs),
+                              Expanded(
+                                child: Text(
+                                  isLocked
+                                      ? 'Sheet layout locked after export. Keys and marking stay editable.'
+                                      : 'Draft mode. Export sheets to lock layout.',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                         const SizedBox(height: AppSpace.sm),
                         Wrap(
                           spacing: AppSpace.xs,
@@ -186,7 +237,7 @@ class ExamDashboardScreen extends ConsumerWidget {
                                 ref: ref,
                                 examId: exam.id,
                               ),
-                              icon: const Icon(Icons.share_outlined, size: 16),
+                              icon: const Icon(LucideIcons.share2, size: 16),
                               label: const Text('Share exam'),
                             ),
                             OutlinedButton.icon(
@@ -196,7 +247,10 @@ class ExamDashboardScreen extends ConsumerWidget {
                                 exam,
                                 sectionsAsync.value ?? const [],
                               ),
-                              icon: const Icon(Icons.tune_rounded, size: 16),
+                              icon: const Icon(
+                                LucideIcons.slidersHorizontal,
+                                size: 16,
+                              ),
                               label: const Text('Marking scheme'),
                             ),
                           ],
@@ -205,11 +259,14 @@ class ExamDashboardScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: AppSpace.md),
+                const SizedBox(height: AppSpace.lg),
+                const SectionHeader(title: 'Workflow'),
 
                 _DashboardStepCard(
                   stepNumber: '1',
-                  icon: Icons.picture_as_pdf_outlined,
+                  icon: LucideIcons.fileText,
+                  iconColor: AppTheme.indigo,
+                  iconBg: AppTheme.indigoSoft,
                   title: 'OMR sheets',
                   subtitle: progress == null
                       ? 'Preview, generate PDF and spares'
@@ -221,7 +278,9 @@ class ExamDashboardScreen extends ConsumerWidget {
                 ),
                 _DashboardStepCard(
                   stepNumber: '2',
-                  icon: Icons.grid_on_outlined,
+                  icon: LucideIcons.grid2x2Check,
+                  iconColor: AppTheme.primary,
+                  iconBg: AppTheme.primarySoft,
                   title: 'Answer key',
                   subtitle: progress == null
                       ? 'Tap, paste, or scan key sheet'
@@ -236,13 +295,15 @@ class ExamDashboardScreen extends ConsumerWidget {
                       : AppTheme.surfaceMuted,
                   badgeFg: progress != null &&
                           progress.answerKeyCount >= progress.expectedKeyEntries
-                      ? AppTheme.emerald
+                      ? const Color(0xFF15803D)
                       : AppTheme.textSecondary,
                   onTap: () => context.push('/exams/$examId/key'),
                 ),
                 _DashboardStepCard(
                   stepNumber: '3',
-                  icon: Icons.document_scanner_outlined,
+                  icon: LucideIcons.scanLine,
+                  iconColor: AppTheme.primary,
+                  iconBg: AppTheme.primarySoft,
                   title: 'Scan papers',
                   subtitle: progress == null
                       ? 'Camera & photo batch scanner'
@@ -255,7 +316,9 @@ class ExamDashboardScreen extends ConsumerWidget {
                 ),
                 _DashboardStepCard(
                   stepNumber: '4',
-                  icon: Icons.fact_check_outlined,
+                  icon: LucideIcons.listChecks,
+                  iconColor: flagTotal > 0 ? AppTheme.danger : AppTheme.warning,
+                  iconBg: flagTotal > 0 ? AppTheme.dangerSoft : AppTheme.warningSoft,
                   title: 'Review flagged sheets',
                   subtitle: progress == null
                       ? 'Inspect doubtful marks and missing pages'
@@ -268,7 +331,9 @@ class ExamDashboardScreen extends ConsumerWidget {
                 ),
                 _DashboardStepCard(
                   stepNumber: '5',
-                  icon: Icons.leaderboard_outlined,
+                  icon: LucideIcons.trophy,
+                  iconColor: AppTheme.emerald,
+                  iconBg: AppTheme.emeraldSoft,
                   title: 'Results & parent reports',
                   subtitle: progress == null
                       ? 'Rankings, analytics, export & WhatsApp'
@@ -279,7 +344,7 @@ class ExamDashboardScreen extends ConsumerWidget {
                       ? AppTheme.emeraldSoft
                       : AppTheme.surfaceMuted,
                   badgeFg: status == ExamStatus.approved
-                      ? AppTheme.emerald
+                      ? const Color(0xFF15803D)
                       : AppTheme.textSecondary,
                   onTap: () => context.push('/exams/$examId/results'),
                 ),
@@ -460,6 +525,8 @@ class _DashboardStepCard extends StatelessWidget {
   const _DashboardStepCard({
     required this.stepNumber,
     required this.icon,
+    required this.iconColor,
+    required this.iconBg,
     required this.title,
     required this.subtitle,
     required this.badgeLabel,
@@ -471,6 +538,8 @@ class _DashboardStepCard extends StatelessWidget {
 
   final String stepNumber;
   final IconData icon;
+  final Color iconColor;
+  final Color iconBg;
   final String title;
   final String subtitle;
   final String badgeLabel;
@@ -487,29 +556,20 @@ class _DashboardStepCard extends StatelessWidget {
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.all(AppSpace.md),
-          decoration: BoxDecoration(
-            color: AppTheme.surface,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(
-              color: highlight
-                  ? AppTheme.primary.withValues(alpha: 0.4)
-                  : AppTheme.border,
-            ),
+          decoration: AppTheme.cardDecoration(
+            radius: AppRadius.md,
+            borderColor: highlight
+                ? AppTheme.primary.withValues(alpha: 0.45)
+                : AppTheme.border,
           ),
           child: Row(
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: highlight ? AppTheme.primarySoft : AppTheme.surfaceMuted,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                ),
-                child: Icon(
-                  icon,
-                  size: 18,
-                  color: highlight ? AppTheme.primary : AppTheme.textSecondary,
-                ),
+              AppIconBadge(
+                icon: icon,
+                color: iconColor,
+                background: iconBg,
+                size: 42,
+                iconSize: 19,
               ),
               const SizedBox(width: AppSpace.sm),
               Expanded(
@@ -536,9 +596,9 @@ class _DashboardStepCard extends StatelessWidget {
                 foreground: badgeFg,
                 background: badgeBg,
               ),
-              const SizedBox(width: AppSpace.xs),
+              const SizedBox(width: 6),
               const Icon(
-                Icons.chevron_right_rounded,
+                LucideIcons.chevronRight,
                 size: 18,
                 color: AppTheme.textMuted,
               ),

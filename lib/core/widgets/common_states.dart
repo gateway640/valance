@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../constants/app_constants.dart';
 import '../theme/app_theme.dart';
@@ -62,14 +63,16 @@ class EmptyStateView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 56,
-              height: 56,
+              width: 68,
+              height: 68,
               decoration: BoxDecoration(
-                color: AppTheme.surfaceMuted,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(color: AppTheme.border),
+                color: AppTheme.primarySoft,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: AppTheme.primary.withValues(alpha: 0.16),
+                ),
               ),
-              child: Icon(icon, size: 24, color: AppTheme.textSecondary),
+              child: Icon(icon, size: 28, color: AppTheme.primary),
             ),
             const SizedBox(height: AppSpace.md),
             Text(
@@ -90,7 +93,7 @@ class EmptyStateView extends StatelessWidget {
               const SizedBox(height: AppSpace.lg),
               FilledButton.icon(
                 onPressed: onAction,
-                icon: const Icon(Icons.add_rounded, size: 18),
+                icon: const Icon(LucideIcons.plus, size: 18),
                 label: Text(actionLabel!),
               ),
             ],
@@ -120,15 +123,15 @@ class ErrorStateView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 52,
-              height: 52,
+              width: 58,
+              height: 58,
               decoration: BoxDecoration(
                 color: AppTheme.dangerSoft,
-                borderRadius: BorderRadius.circular(AppRadius.md),
+                shape: BoxShape.circle,
                 border: Border.all(color: AppTheme.danger.withValues(alpha: 0.25)),
               ),
               child: const Icon(
-                Icons.warning_amber_rounded,
+                LucideIcons.triangleAlert,
                 size: 24,
                 color: AppTheme.danger,
               ),
@@ -148,7 +151,7 @@ class ErrorStateView extends StatelessWidget {
               const SizedBox(height: AppSpace.md),
               OutlinedButton.icon(
                 onPressed: onRetry,
-                icon: const Icon(Icons.refresh_rounded, size: 18),
+                icon: const Icon(LucideIcons.refreshCw, size: 17),
                 label: const Text('Try Again'),
               ),
             ],
@@ -170,7 +173,7 @@ class ExamStatusBadge extends StatelessWidget {
       ExamStatus.draft => (AppTheme.surfaceMuted, AppTheme.textSecondary),
       ExamStatus.sheetsGenerated => (AppTheme.primarySoft, AppTheme.primary),
       ExamStatus.scanning => (AppTheme.warningSoft, AppTheme.warning),
-      ExamStatus.approved => (AppTheme.emeraldSoft, AppTheme.emerald),
+      ExamStatus.approved => (AppTheme.emeraldSoft, const Color(0xFF15803D)),
     };
     return AppStatusTag(
       label: status.label,

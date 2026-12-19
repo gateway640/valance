@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
@@ -175,7 +176,7 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
           return Scaffold(
             appBar: AppBar(title: const Text('Answer key')),
             body: const EmptyStateView(
-              icon: Icons.grid_off_outlined,
+              icon: LucideIcons.grid2x2X,
               title: 'Exam not found',
               subtitle: 'Unable to load answer key.',
             ),
@@ -207,7 +208,7 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
             actions: [
               IconButton(
                 tooltip: 'Bulk paste key',
-                icon: const Icon(Icons.content_paste_rounded),
+                icon: const Icon(LucideIcons.clipboardPaste),
                 onPressed: () => _openBulkPasteDialog(exam),
               ),
               AppActionMenu<String>(
@@ -242,22 +243,22 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
                   AppMenuEntry(
                     value: 'scan_gallery',
                     label: 'Scan key from photo',
-                    icon: Icons.photo_library_outlined,
+                    icon: LucideIcons.images,
                   ),
                   AppMenuEntry(
                     value: 'scan_camera',
                     label: 'Scan key from camera',
-                    icon: Icons.camera_alt_outlined,
+                    icon: LucideIcons.camera,
                   ),
                   AppMenuEntry(
                     value: 'paste',
                     label: 'Paste key text',
-                    icon: Icons.content_paste_rounded,
+                    icon: LucideIcons.clipboardPaste,
                   ),
                   AppMenuEntry(
                     value: 'clear',
                     label: 'Clear current set',
-                    icon: Icons.delete_sweep_outlined,
+                    icon: LucideIcons.trash2,
                     destructive: true,
                   ),
                 ],
@@ -307,7 +308,7 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
                               color: Colors.white,
                             ),
                           )
-                        : const Icon(Icons.save_outlined, size: 18),
+                        : const Icon(LucideIcons.save, size: 18),
                     label: Text(_dirty ? 'Save key' : 'Recalculate'),
                   ),
                 ],
@@ -374,7 +375,8 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
                       final qNum = index + 1;
                       final entry = _localKeys[qNum] ??
                           (options: <int>{}, cancelled: false);
-                      return Card(
+                      return Container(
+                        decoration: AppTheme.cardDecoration(radius: AppRadius.sm),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: AppSpace.sm,
@@ -394,11 +396,29 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
                               Expanded(
                                 child: Wrap(
                                   spacing: 6,
+                                  runSpacing: 6,
                                   children: List.generate(exam.optionCount, (opt) {
                                     final selected = !entry.cancelled &&
                                         entry.options.contains(opt);
                                     return FilterChip(
-                                      label: Text(SheetLayout.optionLabels[opt]),
+                                      showCheckmark: false,
+                                      label: Text(
+                                        SheetLayout.optionLabels[opt],
+                                        style: TextStyle(
+                                          fontWeight: selected
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                          color: selected
+                                              ? AppTheme.primary
+                                              : AppTheme.textPrimary,
+                                        ),
+                                      ),
+                                      side: selected
+                                          ? BorderSide(
+                                              color: AppTheme.primary
+                                                  .withValues(alpha: 0.35),
+                                            )
+                                          : null,
                                       selected: selected,
                                       onSelected: entry.cancelled
                                           ? null
@@ -422,8 +442,27 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
                                   }),
                                 ),
                               ),
+                              const SizedBox(width: 6),
                               FilterChip(
-                                label: const Text('Cancel'),
+                                showCheckmark: false,
+                                label: Text(
+                                  'Cancel',
+                                  style: TextStyle(
+                                    fontWeight: entry.cancelled
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: entry.cancelled
+                                        ? AppTheme.danger
+                                        : AppTheme.textSecondary,
+                                  ),
+                                ),
+                                selectedColor: AppTheme.dangerSoft,
+                                side: entry.cancelled
+                                    ? BorderSide(
+                                        color: AppTheme.danger
+                                            .withValues(alpha: 0.3),
+                                      )
+                                    : null,
                                 selected: entry.cancelled,
                                 onSelected: (v) {
                                   setState(() {

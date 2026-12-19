@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
@@ -23,10 +24,14 @@ class ScanHubScreen extends ConsumerWidget {
         title: const Text('Scan sheets'),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: AppSpace.xs),
-            child: TextButton.icon(
+            padding: const EdgeInsets.only(right: AppSpace.md),
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 38),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
               onPressed: () => context.push('/cv-proof'),
-              icon: const Icon(Icons.tune_rounded, size: 17),
+              icon: const Icon(LucideIcons.slidersHorizontal, size: 16),
               label: const Text('Calibration'),
             ),
           ),
@@ -39,7 +44,7 @@ class ScanHubScreen extends ConsumerWidget {
           builder: (exams) {
             if (exams.isEmpty) {
               return EmptyStateView(
-                icon: Icons.document_scanner_outlined,
+                icon: LucideIcons.scanLine,
                 title: 'No exams ready to scan',
                 subtitle:
                     'Create an exam first so you can generate sheets and scan student scripts.',
@@ -64,10 +69,12 @@ class ScanHubScreen extends ConsumerWidget {
                     ),
                     child: Row(
                       children: [
-                        const Icon(
-                          Icons.info_outline_rounded,
+                        AppIconBadge(
+                          icon: LucideIcons.info,
                           color: AppTheme.primary,
-                          size: 18,
+                          background: Colors.white,
+                          size: 32,
+                          iconSize: 16,
                         ),
                         const SizedBox(width: AppSpace.sm),
                         Expanded(
@@ -90,23 +97,16 @@ class ScanHubScreen extends ConsumerWidget {
 
                 return PressableScale(
                   onTap: () => context.push('/exams/${exam.id}/scan'),
-                  child: Card(
+                  child: Container(
+                    decoration: AppTheme.cardDecoration(radius: AppRadius.md),
                     child: Padding(
                       padding: const EdgeInsets.all(AppSpace.md),
                       child: Row(
                         children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: AppTheme.primarySoft,
-                              borderRadius: BorderRadius.circular(AppRadius.sm),
-                            ),
-                            child: const Icon(
-                              Icons.document_scanner_outlined,
-                              color: AppTheme.primary,
-                              size: 20,
-                            ),
+                          const AppIconBadge(
+                            icon: LucideIcons.scanLine,
+                            size: 42,
+                            iconSize: 20,
                           ),
                           const SizedBox(width: AppSpace.sm),
                           Expanded(
@@ -131,9 +131,9 @@ class ScanHubScreen extends ConsumerWidget {
                           ),
                           const SizedBox(width: AppSpace.xs),
                           ExamStatusBadge(status: status),
-                          const SizedBox(width: AppSpace.xs),
+                          const SizedBox(width: 6),
                           const Icon(
-                            Icons.chevron_right_rounded,
+                            LucideIcons.chevronRight,
                             size: 18,
                             color: AppTheme.textMuted,
                           ),

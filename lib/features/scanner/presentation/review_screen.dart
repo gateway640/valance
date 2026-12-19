@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
@@ -95,7 +96,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
           builder: (exam) {
             if (exam == null) {
               return const EmptyStateView(
-                icon: Icons.fact_check_outlined,
+                icon: LucideIcons.listChecks,
                 title: 'Exam not found',
                 subtitle: 'Unable to load review queue.',
               );
@@ -106,7 +107,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
               builder: (allScans) {
                 if (allScans.isEmpty) {
                   return const EmptyStateView(
-                    icon: Icons.document_scanner_outlined,
+                    icon: LucideIcons.scanLine,
                     title: 'No sheets scanned yet',
                     subtitle: 'Scan sheets first to inspect or review answers.',
                   );
@@ -125,7 +126,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
 
                 if (filtered.isEmpty) {
                   return const EmptyStateView(
-                    icon: Icons.verified_outlined,
+                    icon: LucideIcons.badgeCheck,
                     title: 'No unresolved flags',
                     subtitle:
                         'Every scanned sheet is clear and ready for approval.',
@@ -200,8 +201,9 @@ class _ReviewScanCard extends ConsumerWidget {
 
     final qualityPct = (detail.scan.sheetQuality * 100).round();
 
-    return Card(
+    return Container(
       margin: const EdgeInsets.only(bottom: AppSpace.sm),
+      decoration: AppTheme.cardDecoration(radius: AppRadius.md),
       child: Padding(
         padding: const EdgeInsets.all(AppSpace.md),
         child: Column(
@@ -209,6 +211,14 @@ class _ReviewScanCard extends ConsumerWidget {
           children: [
             Row(
               children: [
+                const AppIconBadge(
+                  icon: LucideIcons.listChecks,
+                  color: AppTheme.indigo,
+                  background: AppTheme.indigoSoft,
+                  size: 38,
+                  iconSize: 18,
+                ),
+                const SizedBox(width: AppSpace.sm),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -232,12 +242,12 @@ class _ReviewScanCard extends ConsumerWidget {
                 if (es == null || (es.isSpare && es.studentId == null))
                   OutlinedButton.icon(
                     onPressed: onAssignStudent,
-                    icon: const Icon(Icons.person_add_outlined, size: 16),
+                    icon: const Icon(LucideIcons.userPlus, size: 16),
                     label: const Text('Assign'),
                   ),
                 IconButton(
                   tooltip: 'Delete scan',
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  icon: const Icon(LucideIcons.trash2, size: 18),
                   onPressed: () async {
                     final confirm = await showAppConfirmDialog(
                       context: context,
@@ -599,7 +609,7 @@ class _QuickStudentSearchDialogState extends State<_QuickStudentSearchDialog> {
             TextField(
               decoration: const InputDecoration(
                 hintText: 'Search PIN or name',
-                prefixIcon: Icon(Icons.search_rounded, size: 18),
+                prefixIcon: Icon(LucideIcons.search, size: 18),
               ),
               onChanged: (v) => setState(() => _query = v.trim()),
             ),

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/common_states.dart';
 import '../../../core/widgets/smooth_ui.dart';
@@ -37,7 +39,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         builder: (exam) {
           if (exam == null) {
             return const EmptyStateView(
-              icon: Icons.chat_bubble_outline,
+              icon: LucideIcons.messageCircle,
               title: 'Exam not found',
               subtitle: 'Unable to load parent messaging.',
             );
@@ -45,7 +47,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
 
           if (exam.status != ExamStatus.approved.dbValue) {
             return const EmptyStateView(
-              icon: Icons.lock_outline,
+              icon: LucideIcons.lock,
               title: 'Approval Required First',
               subtitle:
                   'Nothing is sent to parents before approval. Approve the exam results first.',
@@ -57,7 +59,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
             builder: (items) {
               if (items.isEmpty) {
                 return const EmptyStateView(
-                  icon: Icons.notifications_off_outlined,
+                  icon: LucideIcons.bellOff,
                   title: 'No consented parents to message',
                   subtitle:
                       'Only students with parent WhatsApp consent and valid +91 numbers appear here.',
@@ -86,44 +88,70 @@ class _SendScreenState extends ConsumerState<SendScreen> {
               return Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpace.md,
+                      AppSpace.sm,
+                      AppSpace.md,
+                      AppSpace.xs,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Card(
-                          color: Theme.of(context).colorScheme.secondaryContainer,
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Sample Message Preview ($sentCount/${items.length} confirmed sent)',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  items.first.messageText,
-                                  style: const TextStyle(fontSize: 13),
-                                ),
-                              ],
+                        Container(
+                          decoration: BoxDecoration(
+                            color: AppTheme.emeraldSoft,
+                            borderRadius: BorderRadius.circular(AppRadius.md),
+                            border: Border.all(
+                              color: AppTheme.emerald.withValues(alpha: 0.25),
                             ),
                           ),
+                          padding: const EdgeInsets.all(AppSpace.sm),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              AppIconBadge(
+                                icon: LucideIcons.messageCircle,
+                                color: const Color(0xFF15803D),
+                                background: Colors.white,
+                                size: 34,
+                                iconSize: 17,
+                              ),
+                              const SizedBox(width: AppSpace.sm),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Sample Message Preview ($sentCount/${items.length} confirmed sent)',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF14532D),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      items.first.messageText,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: AppTheme.textPrimary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: AppSpace.xs),
                         TextField(
                           decoration: const InputDecoration(
                             hintText: 'Search student PIN or name',
-                            prefixIcon: Icon(Icons.search),
-                            border: OutlineInputBorder(),
-                            isDense: true,
+                            prefixIcon: Icon(LucideIcons.search, size: 18),
                           ),
                           onChanged: (v) =>
                               setState(() => _searchQuery = v.trim()),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: AppSpace.xs),
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: Row(
@@ -196,17 +224,18 @@ class _ParentMessageCard extends ConsumerWidget {
 
     final (bg, fg) = switch (item.messageStatus) {
       MessageDeliveryStatus.pending =>
-        (cs.surfaceContainerHighest, cs.onSurfaceVariant),
+        (AppTheme.surfaceMuted, AppTheme.textSecondary),
       MessageDeliveryStatus.opened =>
-        (cs.tertiaryContainer, cs.onTertiaryContainer),
+        (AppTheme.warningSoft, AppTheme.warning),
       MessageDeliveryStatus.sent =>
-        (Colors.green.shade100, Colors.green.shade900),
+        (AppTheme.emeraldSoft, const Color(0xFF14532D)),
       MessageDeliveryStatus.failed => (cs.errorContainer, cs.onErrorContainer),
     };
 
-    return Card(
+    return Container(
+      decoration: AppTheme.cardDecoration(radius: AppRadius.md),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(AppSpace.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -251,7 +280,7 @@ class _ParentMessageCard extends ConsumerWidget {
                 OutlinedButton.icon(
                   onPressed: () =>
                       context.push('/sheet-viewer/${item.examStudent.id}'),
-                  icon: const Icon(Icons.fact_check_outlined, size: 18),
+                  icon: const Icon(LucideIcons.listChecks, size: 17),
                   label: const Text('View Sheet'),
                 ),
                 FilledButton.icon(
@@ -265,7 +294,7 @@ class _ParentMessageCard extends ConsumerWidget {
                       );
                     }
                   },
-                  icon: const Icon(Icons.chat),
+                  icon: const Icon(LucideIcons.messageCircle, size: 17),
                   label: Text(
                     item.messageStatus == MessageDeliveryStatus.pending
                         ? 'Open WhatsApp'
@@ -279,7 +308,7 @@ class _ParentMessageCard extends ConsumerWidget {
                       resultId: item.result.id,
                       status: MessageDeliveryStatus.sent,
                     ),
-                    icon: const Icon(Icons.check),
+                    icon: const Icon(LucideIcons.check, size: 17),
                     label: const Text('Confirm Sent'),
                   ),
                 if (item.messageStatus != MessageDeliveryStatus.failed)
