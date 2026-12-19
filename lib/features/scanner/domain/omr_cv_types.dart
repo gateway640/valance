@@ -5,7 +5,7 @@ import '../../../core/scoring/bubble_classifier.dart';
 import '../../../omr/template/sheet_template.dart' show Point2D;
 import 'scan_pipeline_models.dart';
 
-/// Raw pixel input from a live camera frame (Y plane or BGRA).
+/// Raw pixel input from a live camera frame (YUV_420_888 or BGRA8888).
 class OmrCameraFrameInput {
   const OmrCameraFrameInput({
     required this.bytes,
@@ -14,12 +14,20 @@ class OmrCameraFrameInput {
     required this.rowStride,
     required this.sensorOrientationDegrees,
     required this.isBgra,
+    this.uBytes,
+    this.vBytes,
+    this.uvRowStride = 0,
+    this.uvPixelStride = 1,
   });
 
   final Uint8List bytes;
+  final Uint8List? uBytes;
+  final Uint8List? vBytes;
   final int width;
   final int height;
   final int rowStride;
+  final int uvRowStride;
+  final int uvPixelStride;
   final int sensorOrientationDegrees;
   final bool isBgra;
 }
@@ -43,6 +51,9 @@ class CvWorkerResponse {
     this.emptyThreshold = 0.0,
     this.filledThreshold = 0.0,
     this.rotated180 = false,
+    this.rotDeg = 0,
+    this.lowLight = false,
+    this.warn = '',
     this.warpedWidth = 0,
     this.warpedHeight = 0,
     this.setClassification,
@@ -50,6 +61,7 @@ class CvWorkerResponse {
     this.refinedCentersByQuestion = const {},
     this.warpedGrayBytes,
     this.warpedPngBytes,
+    this.deepInkPngBytes,
     this.alignedOverlayPngBytes,
     this.error,
   });
@@ -70,6 +82,9 @@ class CvWorkerResponse {
   final double emptyThreshold;
   final double filledThreshold;
   final bool rotated180;
+  final int rotDeg;
+  final bool lowLight;
+  final String warn;
   final int warpedWidth;
   final int warpedHeight;
   final int cvElapsedMs;
@@ -78,6 +93,7 @@ class CvWorkerResponse {
   final Map<int, List<Point2D>> refinedCentersByQuestion;
   final Uint8List? warpedGrayBytes;
   final Uint8List? warpedPngBytes;
+  final Uint8List? deepInkPngBytes;
   final Uint8List? alignedOverlayPngBytes;
   final String? error;
 }

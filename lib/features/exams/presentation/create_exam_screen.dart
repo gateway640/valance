@@ -39,10 +39,10 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
   final _nameCtrl = TextEditingController();
   final _subjectCtrl = TextEditingController();
   final _roomCtrl = TextEditingController();
-  String _examType = 'Internal';
+  String _examType = 'EAPCET';
   DateTime _examDate = DateTime.now();
 
-  int _questionCount = 50;
+  int _questionCount = 160;
   int _optionCount = 4;
   int _setCount = 0; // 0 = None, 2..4 = A..D
   SheetCodeType _codeType = SheetCodeType.qr;

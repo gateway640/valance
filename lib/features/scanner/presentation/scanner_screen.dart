@@ -20,7 +20,7 @@ import '../../../core/layout/sheet_layout.dart';
 import '../../../core/scoring/bubble_classifier.dart';
 import '../../../core/scoring/exam_scorer.dart';
 import '../../../core/widgets/common_states.dart';
-import '../../../omr/align/page_detector.dart'
+import '../../../omr/live_capture_tracker.dart'
     show LiveCaptureStabilityTracker, LivePreviewDetection;
 import '../../../omr/template/sheet_template.dart'
     show Point2D, SheetTemplate;
@@ -70,6 +70,7 @@ class _CapturedSheetReview {
     this.croppedImage,
     this.warpedPngBytes,
     this.originalPhotoBytes,
+    this.useDeepInk = false,
     this.savedScanId,
     this.matchedStudent,
     this.rejectMessage,
@@ -80,6 +81,7 @@ class _CapturedSheetReview {
   final ui.Image? croppedImage;
   final Uint8List? warpedPngBytes;
   final Uint8List? originalPhotoBytes;
+  final bool useDeepInk;
   final int? savedScanId;
   final ExamStudent? matchedStudent;
   final String studentLabel;
@@ -102,6 +104,8 @@ class _CapturedSheetReview {
   bool get isRejected => rejectMessage != null;
 
   _CapturedSheetReview copyWith({
+    ui.Image? croppedImage,
+    bool? useDeepInk,
     int? savedScanId,
     ExamStudent? matchedStudent,
     String? studentLabel,
@@ -121,9 +125,10 @@ class _CapturedSheetReview {
     return _CapturedSheetReview(
       frame: frame,
       template: template,
-      croppedImage: croppedImage,
+      croppedImage: croppedImage ?? this.croppedImage,
       warpedPngBytes: warpedPngBytes,
       originalPhotoBytes: originalPhotoBytes,
+      useDeepInk: useDeepInk ?? this.useDeepInk,
       savedScanId: savedScanId ?? this.savedScanId,
       matchedStudent: matchedStudent ?? this.matchedStudent,
       studentLabel: studentLabel ?? this.studentLabel,
@@ -207,7 +212,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       if (mounted) {
         setState(() {
           _cameraError = kIsWeb
-              ? 'Live OpenCV scanner runs on Android / iOS native builds.'
+              ? 'Live camera scanner runs on Android / iOS native builds.'
               : 'Live camera streaming runs on Android/iOS. Use "Upload Photo" below to scan OMR sheet photos.';
         });
       }
@@ -304,13 +309,20 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     final plane = image.planes.first;
     final isBgra = image.planes.length == 1 && plane.bytesPerPixel == 4;
     final bytesCopy = Uint8List.fromList(plane.bytes);
+    final hasYuvPlanes = !isBgra && image.planes.length >= 3;
+    final uBytes = hasYuvPlanes ? Uint8List.fromList(image.planes[1].bytes) : null;
+    final vBytes = hasYuvPlanes ? Uint8List.fromList(image.planes[2].bytes) : null;
     final sensorOri = _cameraController?.description.sensorOrientation ?? 90;
 
     final input = OmrCameraFrameInput(
       bytes: bytesCopy,
+      uBytes: uBytes,
+      vBytes: vBytes,
       width: image.width,
       height: image.height,
       rowStride: plane.bytesPerRow,
+      uvRowStride: hasYuvPlanes ? image.planes[1].bytesPerRow : 0,
+      uvPixelStride: hasYuvPlanes ? (image.planes[1].bytesPerPixel ?? 1) : 1,
       sensorOrientationDegrees: sensorOri,
       isBgra: isBgra,
     );
@@ -544,7 +556,9 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
           width: res.warpedWidth > 0 ? res.warpedWidth : template.warpedWidth,
           height: res.warpedHeight > 0 ? res.warpedHeight : template.warpedHeight,
         );
-    final croppedImage = await _decodeUiImage(pngBytes);
+    final useInk = res.lowLight && res.deepInkPngBytes != null;
+    final displayBytes = useInk ? res.deepInkPngBytes! : pngBytes;
+    final croppedImage = await _decodeUiImage(displayBytes);
     final gradingCtx = await controller.loadExamGradingContext(exam.id);
     if (!mounted) {
       croppedImage.dispose();
@@ -661,6 +675,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         croppedImage: croppedImage,
         warpedPngBytes: pngBytes,
         originalPhotoBytes: originalPhotoBytes,
+        useDeepInk: useInk,
         savedScanId: savedScanId,
         matchedStudent: matchedEs,
         studentLabel: studentLabel,
@@ -701,6 +716,23 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       }
       _retiredReviewImage = prevImg;
     }
+  }
+
+  Future<void> _toggleEnhanceView() async {
+    final review = _activeReview;
+    if (review == null) return;
+    final deepInk = review.frame.deepInkPngBytes;
+    final deepColor = review.warpedPngBytes;
+    if (deepInk == null || deepColor == null) return;
+    final nextInk = !review.useDeepInk;
+    final nextImg = await _decodeUiImage(nextInk ? deepInk : deepColor);
+    if (!mounted) {
+      nextImg.dispose();
+      return;
+    }
+    _setActiveReview(
+      review.copyWith(croppedImage: nextImg, useDeepInk: nextInk),
+    );
   }
 
   Future<void> _openQuickRowFixSheet(Exam exam, int questionNumber) async {
@@ -1197,6 +1229,9 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
               onBack: () => Navigator.of(context).maybePop(),
               onToggleDebug: () =>
                   setState(() => _showDebugOverlay = !_showDebugOverlay),
+              onToggleDeepInk: review.frame.deepInkPngBytes != null
+                  ? _toggleEnhanceView
+                  : null,
               onAssignStudent: () => _assignStudentForReview(exam),
               onSelectSet: (s) => _changeReviewSet(exam, s),
               onTapQuestion: (q) => _openQuickRowFixSheet(exam, q),
@@ -1422,6 +1457,7 @@ class _CroppedReviewBody extends StatelessWidget {
     required this.isBusy,
     required this.onBack,
     required this.onToggleDebug,
+    this.onToggleDeepInk,
     required this.onAssignStudent,
     required this.onSelectSet,
     required this.onTapQuestion,
@@ -1438,6 +1474,7 @@ class _CroppedReviewBody extends StatelessWidget {
   final bool isBusy;
   final VoidCallback onBack;
   final VoidCallback onToggleDebug;
+  final VoidCallback? onToggleDeepInk;
   final VoidCallback onAssignStudent;
   final void Function(String setLabel) onSelectSet;
   final ValueChanged<int> onTapQuestion;
@@ -1630,6 +1667,21 @@ class _CroppedReviewBody extends StatelessWidget {
                         ),
                       ),
                     ),
+                  ),
+                if (onToggleDeepInk != null)
+                  IconButton(
+                    tooltip: review.useDeepInk
+                        ? 'Switch to Deep Color'
+                        : 'Switch to Deep Ink (Low Vision)',
+                    icon: Icon(
+                      review.useDeepInk
+                          ? Icons.contrast
+                          : Icons.contrast_outlined,
+                      color: review.useDeepInk
+                          ? _primaryBlue
+                          : const Color(0xFF475569),
+                    ),
+                    onPressed: isBusy ? null : onToggleDeepInk,
                   ),
                 IconButton(
                   tooltip: review.savedScanId != null
@@ -1950,6 +2002,8 @@ class _QuickRowFixSheet extends StatelessWidget {
                     image: review.croppedImage!,
                     template: review.template,
                     questionNumber: qNum,
+                    refinedCentersByQuestion:
+                        review.frame.refinedCentersByQuestion,
                   ),
                 ),
               ),
@@ -2027,27 +2081,53 @@ class _ZoomedRowPainter extends CustomPainter {
     required this.image,
     required this.template,
     required this.questionNumber,
+    this.refinedCentersByQuestion = const {},
   });
 
   final ui.Image image;
   final SheetTemplate template;
   final int questionNumber;
+  final Map<int, List<Point2D>> refinedCentersByQuestion;
 
   @override
   void paint(Canvas canvas, Size size) {
     final tq = template.questionByNumber(questionNumber);
     if (tq == null || tq.centers.isEmpty) return;
 
-    final sx = image.width / template.canonicalWidth;
-    final sy = image.height / template.canonicalHeight;
+    final resolved = SheetAnswerOverlayView.resolveRowImageCenters(
+      qNum: questionNumber,
+      image: image,
+      template: template,
+      refinedCentersByQuestion: refinedCentersByQuestion,
+    );
 
-    final cropLeft = ((tq.labelLeftX - 8.0) * sx).clamp(0.0, image.width - 10.0);
-    final cropRight =
-        ((tq.centers.last.x + tq.radius + 10.0) * sx).clamp(cropLeft + 10, image.width.toDouble());
-    final cy = tq.centers.first.y * sy;
-    final padY = tq.radius * sy * 1.9;
-    final cropTop = (cy - padY).clamp(0.0, image.height - 10.0);
-    final cropBottom = (cy + padY).clamp(cropTop + 10, image.height.toDouble());
+    final double cropLeft;
+    final double cropRight;
+    final double cropTop;
+    final double cropBottom;
+
+    if (resolved != null && resolved.isNotEmpty) {
+      cropLeft = (resolved.first.x - 32.0).clamp(0.0, image.width - 10.0);
+      cropRight =
+          (resolved.last.x + 20.0).clamp(cropLeft + 10, image.width.toDouble());
+      final cy = resolved.first.y;
+      cropTop = (cy - 18.0).clamp(0.0, image.height - 10.0);
+      cropBottom =
+          (cy + 18.0).clamp(cropTop + 10, image.height.toDouble());
+    } else {
+      final sx = image.width / template.canonicalWidth;
+      final sy = image.height / template.canonicalHeight;
+
+      cropLeft =
+          ((tq.labelLeftX - 8.0) * sx).clamp(0.0, image.width - 10.0);
+      cropRight = ((tq.centers.last.x + tq.radius + 10.0) * sx)
+          .clamp(cropLeft + 10, image.width.toDouble());
+      final cy = tq.centers.first.y * sy;
+      final padY = tq.radius * sy * 1.9;
+      cropTop = (cy - padY).clamp(0.0, image.height - 10.0);
+      cropBottom =
+          (cy + padY).clamp(cropTop + 10, image.height.toDouble());
+    }
 
     final src = Rect.fromLTRB(cropLeft, cropTop, cropRight, cropBottom);
     final scaleX = size.width / src.width;

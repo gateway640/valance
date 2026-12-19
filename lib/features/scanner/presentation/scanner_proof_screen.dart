@@ -2,8 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
-import 'package:opencv_dart/opencv_dart.dart' as cv;
 import 'package:printing/printing.dart';
 
 import '../../../app/providers.dart';
@@ -160,43 +160,39 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
   }
 
   /// Paints dark filled sample bubbles on Q1..Q_N (plus a multi-mark and a
-  /// blank) onto the rasterized PDF so the self-test exercises Stage 7–9.
+  /// blank) onto the rasterized PDF using pure-Dart `image` package.
   Uint8List _paintSampleMarksOnRaster(Uint8List pngBytes, SheetLayout layout) {
-    final mat = cv.imdecode(pngBytes, cv.IMREAD_COLOR);
-    if (mat.isEmpty) return pngBytes;
-    try {
-      final sx = mat.cols / SheetLayout.pageWidthMm;
-      final sy = mat.rows / SheetLayout.pageHeightMm;
-      final rows = layout.questionsForPage(1);
-      for (var i = 0; i < rows.length; i++) {
-        final row = rows[i];
-        if (i == 4) continue; // leave Q5 blank
-        final optIdx = i % row.bubbles.length;
-        final b = row.bubbles[optIdx];
-        final r = (b.radiusMm * ((sx + sy) * 0.5) * 0.92).round();
-        cv.circle(
-          mat,
-          cv.Point((b.centerMm.x * sx).round(), (b.centerMm.y * sy).round()),
-          r,
-          cv.Scalar(45, 45, 45),
-          thickness: -1,
+    final decoded = img.decodePng(pngBytes);
+    if (decoded == null) return pngBytes;
+    final sx = decoded.width / SheetLayout.pageWidthMm;
+    final sy = decoded.height / SheetLayout.pageHeightMm;
+    final rows = layout.questionsForPage(1);
+    final fillColor = img.ColorRgba8(45, 45, 45, 255);
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      if (i == 4) continue; // leave Q5 blank
+      final optIdx = i % row.bubbles.length;
+      final b = row.bubbles[optIdx];
+      final r = (b.radiusMm * ((sx + sy) * 0.5) * 0.92).round();
+      img.fillCircle(
+        decoded,
+        x: (b.centerMm.x * sx).round(),
+        y: (b.centerMm.y * sy).round(),
+        radius: r,
+        color: fillColor,
+      );
+      if (i == 9 && row.bubbles.length > 1) {
+        final b2 = row.bubbles[(optIdx + 1) % row.bubbles.length];
+        img.fillCircle(
+          decoded,
+          x: (b2.centerMm.x * sx).round(),
+          y: (b2.centerMm.y * sy).round(),
+          radius: r,
+          color: fillColor,
         );
-        if (i == 9 && row.bubbles.length > 1) {
-          final b2 = row.bubbles[(optIdx + 1) % row.bubbles.length];
-          cv.circle(
-            mat,
-            cv.Point((b2.centerMm.x * sx).round(), (b2.centerMm.y * sy).round()),
-            r,
-            cv.Scalar(45, 45, 45),
-            thickness: -1,
-          );
-        }
       }
-      final (ok, encoded) = cv.imencode('.png', mat);
-      return ok ? encoded : pngBytes;
-    } finally {
-      mat.dispose();
     }
+    return Uint8List.fromList(img.encodePng(decoded));
   }
 
   static const _questionPresets = <({String label, int questions})>[

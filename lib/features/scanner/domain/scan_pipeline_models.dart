@@ -73,6 +73,9 @@ class OmrFrameResult {
     this.emptyThreshold = 0.0,
     this.filledThreshold = 0.0,
     this.rotated180 = false,
+    this.rotDeg = 0,
+    this.lowLight = false,
+    this.warn = '',
     this.warpedWidth = 0,
     this.warpedHeight = 0,
     this.codePayload,
@@ -82,6 +85,7 @@ class OmrFrameResult {
     this.refinedCentersByQuestion = const {},
     this.warpedGrayBytes,
     this.warpedPngBytes,
+    this.deepInkPngBytes,
     this.alignedOverlayPngBytes,
   });
 
@@ -100,6 +104,9 @@ class OmrFrameResult {
   final double emptyThreshold;
   final double filledThreshold;
   final bool rotated180;
+  final int rotDeg;
+  final bool lowLight;
+  final String warn;
   final int warpedWidth;
   final int warpedHeight;
   final int processingMs;
@@ -109,13 +116,16 @@ class OmrFrameResult {
   final List<QuestionClassification> questions;
   final Map<int, List<Point2D>> refinedCentersByQuestion;
 
-  /// Canonical `832·s × 1172·s` grayscale bytes (`1` byte per pixel).
+  /// Canonical grayscale bytes (`1` byte per pixel).
   final Uint8List? warpedGrayBytes;
 
-  /// Clean PNG-encoded warped sheet image (`832·s × 1172·s`).
+  /// Straightened Deep Color PNG sheet image (`769 × 1114`).
   final Uint8List? warpedPngBytes;
 
-  /// PNG-encoded warped sheet with marked/flagged bubble overlay.
+  /// Straightened Deep Ink (Low Vision) PNG sheet image (`769 × 1114`).
+  final Uint8List? deepInkPngBytes;
+
+  /// Optional PNG-encoded warped sheet with overlay.
   final Uint8List? alignedOverlayPngBytes;
 
   bool get hasAllMarkers => detectedQuadNormalized.length == 4;

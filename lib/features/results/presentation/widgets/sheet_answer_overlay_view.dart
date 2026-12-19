@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../../../omr/eamcet_omr_engine.dart';
 import '../../../../omr/template/sheet_template.dart';
 
 /// Full-size interactive viewer drawing a cleanly cropped/warped OMR sheet
@@ -46,6 +47,43 @@ class SheetAnswerOverlayView extends StatefulWidget {
   /// Optional tap handler invoked with the question number tapped on the sheet.
   final ValueChanged<int>? onQuestionTapped;
 
+  /// Resolves bubble centers in [image] pixel coordinates for [qNum], honoring
+  /// refined detection centers first and `769 × 1114` EAMCET coordinates next.
+  static List<Point2D>? resolveRowImageCenters({
+    required int qNum,
+    required ui.Image image,
+    required SheetTemplate template,
+    Map<int, List<Point2D>> refinedCentersByQuestion = const {},
+  }) {
+    final refined = refinedCentersByQuestion[qNum];
+    if (refined != null && refined.isNotEmpty) {
+      final refToImgX =
+          template.warpedWidth > 0 ? (image.width / template.warpedWidth) : 1.0;
+      final refToImgY = template.warpedHeight > 0
+          ? (image.height / template.warpedHeight)
+          : 1.0;
+      return [
+        for (final p in refined) Point2D(p.x * refToImgX, p.y * refToImgY),
+      ];
+    }
+    if (image.width == EamcetOmrEngine.frameW &&
+        image.height == EamcetOmrEngine.frameH &&
+        qNum >= 1 &&
+        qNum <= EamcetOmrEngine.maxQuestions) {
+      final q = qNum - 1;
+      final b = q ~/ 30;
+      final r = q % 30;
+      return [
+        for (var k = 0; k < 4; k++)
+          Point2D(
+            EamcetOmrEngine.blockXA[b] + EamcetOmrEngine.optionDx * k,
+            EamcetOmrEngine.rowYS[r],
+          ),
+      ];
+    }
+    return null;
+  }
+
   /// Maps a tap [localPosition] inside a [viewportSize] canvas back to a
   /// question row on [template], if close to any row.
   static int? hitTestQuestion({
@@ -84,36 +122,35 @@ class SheetAnswerOverlayView extends StatefulWidget {
 
     final canonToImgX = imgW / template.canonicalWidth;
     final canonToImgY = imgH / template.canonicalHeight;
-    final refToImgX =
-        template.warpedWidth > 0 ? (imgW / template.warpedWidth) : 1.0;
-    final refToImgY =
-        template.warpedHeight > 0 ? (imgH / template.warpedHeight) : 1.0;
 
-    final tapCanonX = (scenePt.dx - offsetX) / (fitScale * canonToImgX);
-    final tapCanonY = (scenePt.dy - offsetY) / (fitScale * canonToImgY);
+    final tapImgX = (scenePt.dx - offsetX) / fitScale;
+    final tapImgY = (scenePt.dy - offsetY) / fitScale;
 
     int? bestQ;
-    var bestDistY = 12.5;
+    var bestDistY = 12.5 * canonToImgY;
     for (final row in template.questions) {
       if (row.centers.isEmpty) continue;
-      final refCenters = refinedCentersByQuestion[row.questionNumber];
-      double minXCanon;
-      double maxXCanon;
-      double centerYCanon;
-      if (refCenters != null && refCenters.isNotEmpty) {
-        minXCanon = row.labelLeftX - 6.0;
-        final lastRefXCanon =
-            (refCenters.last.x * refToImgX) / canonToImgX + row.radius + 8.0;
-        maxXCanon = lastRefXCanon;
-        centerYCanon = (refCenters.first.y * refToImgY) / canonToImgY;
+      final resolved = resolveRowImageCenters(
+        qNum: row.questionNumber,
+        image: image,
+        template: template,
+        refinedCentersByQuestion: refinedCentersByQuestion,
+      );
+      final double minXImg;
+      final double maxXImg;
+      final double centerYImg;
+      if (resolved != null && resolved.isNotEmpty) {
+        minXImg = resolved.first.x - 28.0 * (imgW / EamcetOmrEngine.frameW);
+        maxXImg = resolved.last.x + 14.0 * (imgW / EamcetOmrEngine.frameW);
+        centerYImg = resolved.first.y;
       } else {
-        minXCanon = row.labelLeftX - 6.0;
-        maxXCanon = row.centers.last.x + row.radius + 8.0;
-        centerYCanon = row.centers.first.y;
+        minXImg = (row.labelLeftX - 6.0) * canonToImgX;
+        maxXImg = (row.centers.last.x + row.radius + 8.0) * canonToImgX;
+        centerYImg = row.centers.first.y * canonToImgY;
       }
 
-      if (tapCanonX < minXCanon || tapCanonX > maxXCanon) continue;
-      final dy = (tapCanonY - centerYCanon).abs();
+      if (tapImgX < minXImg || tapImgX > maxXImg) continue;
+      final dy = (tapImgY - centerYImg).abs();
       if (dy <= bestDistY) {
         bestDistY = dy;
         bestQ = row.questionNumber;
@@ -237,10 +274,6 @@ class SheetAnswerOverlayPainter extends CustomPainter {
 
     final canonToImgX = imgW / template.canonicalWidth;
     final canonToImgY = imgH / template.canonicalHeight;
-    final refToImgX =
-        template.warpedWidth > 0 ? (imgW / template.warpedWidth) : 1.0;
-    final refToImgY =
-        template.warpedHeight > 0 ? (imgH / template.warpedHeight) : 1.0;
 
     final r = template.bubbleRadius *
         ((canonToImgX + canonToImgY) * 0.5) *
@@ -252,16 +285,21 @@ class SheetAnswerOverlayPainter extends CustomPainter {
       final key = keyByQ[qNum];
       final isFlagged = flaggedQuestions.contains(qNum);
       final isMultiple = multipleQuestions.contains(qNum) || chosen.length > 1;
-      final refCenters = refinedCentersByQuestion[qNum];
+      final resolved = SheetAnswerOverlayView.resolveRowImageCenters(
+        qNum: qNum,
+        image: image,
+        template: template,
+        refinedCentersByQuestion: refinedCentersByQuestion,
+      );
       final highlightWholeRowYellow =
           isFlagged && (!isMultiple || chosen.isEmpty);
 
       for (var optIdx = 0; optIdx < row.centers.length; optIdx++) {
         final double cx;
         final double cy;
-        if (refCenters != null && optIdx < refCenters.length) {
-          cx = offsetX + refCenters[optIdx].x * refToImgX * fitScale;
-          cy = offsetY + refCenters[optIdx].y * refToImgY * fitScale;
+        if (resolved != null && optIdx < resolved.length) {
+          cx = offsetX + resolved[optIdx].x * fitScale;
+          cy = offsetY + resolved[optIdx].y * fitScale;
         } else {
           cx = offsetX + row.centers[optIdx].x * canonToImgX * fitScale;
           cy = offsetY + row.centers[optIdx].y * canonToImgY * fitScale;

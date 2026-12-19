@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:opencv_dart/opencv_dart.dart' as cv;
+import 'package:image/image.dart' as img;
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/layout/sheet_layout.dart';
 import '../../../core/scoring/bubble_classifier.dart';
 import '../../../core/scoring/omr_thresholds.dart';
-import '../../../omr/omr_engine.dart';
+import '../../../omr/eamcet_omr_engine.dart';
+import '../../../omr/score/decide.dart';
+import '../../../omr/template/sheet_template.dart';
 import 'omr_cv_types.dart';
 import 'scan_pipeline_models.dart';
 
@@ -21,7 +24,6 @@ class _CvWorkerRequest {
     required this.layoutSetCount,
     required this.codeTypeIndex,
     required this.includePhoto,
-    required this.thresholds,
     required this.encodeWarpedPng,
     required this.isLivePreviewOnly,
     this.encodedImageBytes,
@@ -35,7 +37,6 @@ class _CvWorkerRequest {
   final int layoutSetCount;
   final int codeTypeIndex;
   final bool includePhoto;
-  final OmrThresholds thresholds;
   final bool encodeWarpedPng;
   final bool isLivePreviewOnly;
   final Uint8List? encodedImageBytes;
@@ -52,8 +53,8 @@ class _CvLiveWorkerResponse {
   final OmrLiveFrameResult liveResult;
 }
 
-/// Long-lived background isolate executing the pure-Dart + OpenCV OMR pipeline
-/// (`lib/omr/`).
+/// Long-lived background isolate executing the pure-Dart RGBA EAMCET OMR engine
+/// (`lib/omr/eamcet_omr_engine.dart`, zero OpenCV/ZXing).
 class OmrCvWorker {
   SendPort? _workerSendPort;
   Isolate? _isolate;
@@ -91,7 +92,7 @@ class OmrCvWorker {
       _isolate = await Isolate.spawn(
         _workerMain,
         handshakePort.sendPort,
-        debugName: 'omr_cv_worker',
+        debugName: 'omr_pure_dart_worker',
       );
       await startCompleter.future;
     } catch (e, st) {
@@ -126,7 +127,6 @@ class OmrCvWorker {
         layoutSetCount: layout.setCount,
         codeTypeIndex: layout.codeType.index,
         includePhoto: layout.includePhoto,
-        thresholds: thresholds,
         encodeWarpedPng: false,
         isLivePreviewOnly: true,
         cameraFrame: frame,
@@ -155,7 +155,6 @@ class OmrCvWorker {
         layoutSetCount: layout.setCount,
         codeTypeIndex: layout.codeType.index,
         includePhoto: layout.includePhoto,
-        thresholds: thresholds,
         encodeWarpedPng: encodeWarpedPng,
         isLivePreviewOnly: false,
         encodedImageBytes: bytes,
@@ -184,7 +183,6 @@ class OmrCvWorker {
         layoutSetCount: layout.setCount,
         codeTypeIndex: layout.codeType.index,
         includePhoto: layout.includePhoto,
-        thresholds: thresholds,
         encodeWarpedPng: encodeWarpedPng,
         isLivePreviewOnly: false,
         cameraFrame: frame,
@@ -199,16 +197,14 @@ class OmrCvWorker {
     required int height,
   }) {
     return Isolate.run(() {
-      final mat = cv.Mat.fromList(height, width, cv.MatType.CV_8UC1, grayBytes);
-      try {
-        final (ok, encoded) = cv.imencode('.png', mat);
-        if (!ok) {
-          throw StateError('Failed to encode warped sheet PNG');
-        }
-        return encoded;
-      } finally {
-        mat.dispose();
-      }
+      final image = img.Image.fromBytes(
+        width: width,
+        height: height,
+        bytes: grayBytes.buffer,
+        bytesOffset: grayBytes.offsetInBytes,
+        numChannels: 1,
+      );
+      return Uint8List.fromList(img.encodePng(image, level: 3));
     });
   }
 
@@ -259,11 +255,44 @@ class OmrCvWorker {
     return SheetTemplate.fromSheetLayout(layout, scale: 2.5);
   }
 
+  static ({Uint8List rgba, int width, int height}) _frameToRgba(
+    OmrCameraFrameInput f, {
+    required int maxDim,
+  }) {
+    if (f.isBgra) {
+      return EamcetOmrEngine.bgraToDownscaledRgba(
+        bgraBytes: f.bytes,
+        width: f.width,
+        height: f.height,
+        rowStride: f.rowStride,
+        sensorOrientationDegrees: f.sensorOrientationDegrees,
+        maxDim: maxDim,
+      );
+    }
+    final fallbackChroma = (f.uBytes == null || f.vBytes == null)
+        ? Uint8List.fromList(
+            List<int>.filled(((f.width + 1) >> 1) * ((f.height + 1) >> 1), 128),
+          )
+        : null;
+    return EamcetOmrEngine.yuv420ToDownscaledRgba(
+      yBytes: f.bytes,
+      uBytes: f.uBytes ?? fallbackChroma!,
+      vBytes: f.vBytes ?? fallbackChroma!,
+      width: f.width,
+      height: f.height,
+      yRowStride: f.rowStride,
+      uvRowStride: f.uBytes != null ? f.uvRowStride : ((f.width + 1) >> 1),
+      uvPixelStride: f.uBytes != null ? f.uvPixelStride : 1,
+      sensorOrientationDegrees: f.sensorOrientationDegrees,
+      maxDim: maxDim,
+    );
+  }
+
   static OmrLiveFrameResult _processLiveInIsolate(_CvWorkerRequest req) {
     final sw = Stopwatch()..start();
     try {
-      final frame = req.cameraFrame;
-      if (frame == null) {
+      final f = req.cameraFrame;
+      if (f == null) {
         return OmrLiveFrameResult(
           pageFound: false,
           quadNormalized: const [],
@@ -275,32 +304,45 @@ class OmrCvWorker {
         );
       }
 
-      final template = _templateFromReq(req);
-      final detector = PageDetector(
-        minAreaRatio: req.thresholds.minSheetAreaRatio,
-        aspectTolerance: req.thresholds.aspectTolerance,
-        maxEdgeSkewRatio: req.thresholds.maxAspectSkewRatio,
-        minLiveBlurVariance: req.thresholds.minLiveBlurVariance,
+      final down = _frameToRgba(f, maxDim: 520);
+      final corners = EamcetOmrEngine.detectLiveFrameCorners(
+        down.rgba,
+        down.width,
+        down.height,
       );
-      final det = detector.detectLiveFrame(
-        frame.bytes,
-        width: frame.width,
-        height: frame.height,
-        rowStride: frame.rowStride,
-        sensorOrientationDegrees: frame.sensorOrientationDegrees,
-        isBgra: frame.isBgra,
-        template: template,
-      );
+      if (corners == null || corners.length != 4) {
+        return OmrLiveFrameResult(
+          pageFound: false,
+          quadNormalized: const [],
+          areaRatio: 0.0,
+          sharpnessVariance: 0.0,
+          isQualityAcceptable: false,
+          guidance: 'Fit the whole sheet border in frame',
+          elapsedMs: sw.elapsedMilliseconds,
+        );
+      }
+
+      var area2 = 0.0;
+      for (var i = 0; i < 4; i++) {
+        final a = corners[i];
+        final b = corners[(i + 1) % 4];
+        area2 += a.x * b.y - b.x * a.y;
+      }
+      final areaRatio = (area2.abs() * 0.5) / (down.width * down.height);
+      final norm = corners
+          .map((p) => LayoutPoint(p.x / down.width, p.y / down.height))
+          .toList(growable: false);
+      final ok = areaRatio >= 0.10;
 
       return OmrLiveFrameResult(
-        pageFound: det.pageFound,
-        quadNormalized: det.quadNormalized
-            .map((p) => LayoutPoint(p.x, p.y))
-            .toList(growable: false),
-        areaRatio: det.areaRatio,
-        sharpnessVariance: det.sharpnessVariance,
-        isQualityAcceptable: det.isQualityAcceptable,
-        guidance: det.guidance,
+        pageFound: ok,
+        quadNormalized: norm,
+        areaRatio: areaRatio,
+        sharpnessVariance: 100.0,
+        isQualityAcceptable: ok,
+        guidance: ok
+            ? 'Sheet locked — hold steady'
+            : 'Move closer so the sheet fills more of the frame',
         elapsedMs: sw.elapsedMilliseconds,
       );
     } catch (e) {
@@ -320,67 +362,80 @@ class OmrCvWorker {
     final sw = Stopwatch()..start();
     try {
       final template = _templateFromReq(req);
-      final options = OmrScanOptions(
-        minAreaRatio: req.thresholds.minSheetAreaRatio,
-        aspectTolerance: req.thresholds.aspectTolerance,
-        maxEdgeSkewRatio: req.thresholds.maxAspectSkewRatio,
-        minSourceBubblePx: req.thresholds.minSourceBubblePx,
-        minWarpedBubblePx: req.thresholds.minWarpedBubblePx,
-        minBlurVariance: req.thresholds.minBlurLaplacianVariance,
-        maxGlareRatio: req.thresholds.maxGlareAreaRatio,
-        maxLargestGlareBlobRatio: req.thresholds.maxLargestGlareBlobRatio,
-        ruleLineToleranceCanonPx: req.thresholds.ruleLineToleranceCanonPx,
-        minSheetSeparation: req.thresholds.minSheetSeparation,
-        requireMarkContrast: req.thresholds.requireMarkContrast,
-        includeWarpedGrayBytes: true,
-        encodeWarpedPng: req.encodeWarpedPng,
-        encodeOverlayPng: req.encodeWarpedPng,
-      );
+      final nq = req.layoutQuestionCount.clamp(1, EamcetOmrEngine.maxQuestions);
 
-      late final ScanResult scanRes;
+      late final OmrFullScanOutput scanOut;
       if (req.encodedImageBytes != null) {
-        scanRes = OmrEngine.scanImageBytesSync(
+        scanOut = EamcetOmrEngine.scanEncodedBytesSync(
           req.encodedImageBytes!,
-          template: template,
-          options: options,
+          questionCount: nq,
         );
       } else if (req.cameraFrame != null) {
         final f = req.cameraFrame!;
-        final gray = decodeRawCameraPlane(
-          bytes: f.bytes,
-          width: f.width,
-          height: f.height,
-          rowStride: f.rowStride,
-          sensorOrientationDegrees: f.sensorOrientationDegrees,
-          isBgra: f.isBgra,
+        final full = _frameToRgba(f, maxDim: 1600);
+        final res = EamcetOmrEngine.analyzeRgba(
+          full.rgba,
+          full.width,
+          full.height,
+          questionCount: nq,
         );
-        if (gray == null) {
-          return CvWorkerResponse(
-            id: req.id,
-            status: ScanPipelineStatus.noSheetDetected,
-            instruction: 'Unable to read camera frame',
-            detectedMarkers: const [],
-            blurVariance: 0,
-            glareRatio: 0,
-            sheetAreaRatio: 0,
-            cvElapsedMs: sw.elapsedMilliseconds,
+        Uint8List? deepPng;
+        Uint8List? inkPng;
+        if (res.accepted && req.encodeWarpedPng) {
+          final deep = EamcetOmrEngine.enhanceRgba(
+            full.rgba,
+            full.width,
+            full.height,
+            res.corners,
+            mode: SheetEnhanceMode.deep,
+          );
+          final ink = EamcetOmrEngine.enhanceRgba(
+            full.rgba,
+            full.width,
+            full.height,
+            res.corners,
+            mode: SheetEnhanceMode.ink,
+          );
+          deepPng = Uint8List.fromList(
+            img.encodePng(
+              img.Image.fromBytes(
+                width: deep.width,
+                height: deep.height,
+                bytes: deep.data.buffer,
+                bytesOffset: deep.data.offsetInBytes,
+                numChannels: 4,
+                order: img.ChannelOrder.rgba,
+              ),
+              level: 3,
+            ),
+          );
+          inkPng = Uint8List.fromList(
+            img.encodePng(
+              img.Image.fromBytes(
+                width: ink.width,
+                height: ink.height,
+                bytes: ink.data.buffer,
+                bytesOffset: ink.data.offsetInBytes,
+                numChannels: 4,
+                order: img.ChannelOrder.rgba,
+              ),
+              level: 3,
+            ),
           );
         }
-        try {
-          scanRes = OmrEngine.processGrayMatSync(
-            gray,
-            template: template,
-            options: options,
-            stopwatch: sw,
-          );
-        } finally {
-          gray.dispose();
-        }
+        scanOut = OmrFullScanOutput(
+          analysis: res,
+          sourceWidth: full.width,
+          sourceHeight: full.height,
+          originalPngBytes: null,
+          deepColorPngBytes: deepPng,
+          deepInkPngBytes: inkPng,
+        );
       } else {
         return CvWorkerResponse(
           id: req.id,
           status: ScanPipelineStatus.noSheetDetected,
-          instruction: 'No image data provided',
+          instruction: 'Empty image input',
           detectedMarkers: const [],
           blurVariance: 0,
           glareRatio: 0,
@@ -389,75 +444,157 @@ class OmrCvWorker {
         );
       }
 
-      final quadLayoutPts = scanRes.detectedQuadNormalized
-          .map((p) => LayoutPoint(p.x, p.y))
-          .toList(growable: false);
-      final overlays = quadLayoutPts.length == 4
-          ? [DetectedMarkerOverlay(id: 0, cornersNormalized: quadLayoutPts)]
-          : const <DetectedMarkerOverlay>[];
-
-      if (!scanRes.accepted) {
+      final analysis = scanOut.analysis;
+      if (!analysis.accepted) {
         return CvWorkerResponse(
           id: req.id,
-          status: _mapRejectStatus(scanRes.rejectReason),
-          instruction: scanRes.message,
-          detectedMarkers: overlays,
-          detectedQuadNormalized: quadLayoutPts,
-          blurVariance: scanRes.metrics.blurVariance,
-          glareRatio: scanRes.metrics.glareRatio,
-          sheetAreaRatio: scanRes.metrics.sheetAreaRatio,
-          sourceBubblePx: scanRes.metrics.sourceBubblePx,
-          maxRuleLineOffsetPx: scanRes.metrics.maxRuleLineOffsetCanonPx,
-          sheetQuality: scanRes.metrics.sheetQuality,
-          mu0: scanRes.metrics.mu0,
-          mu1: scanRes.metrics.mu1,
-          emptyThreshold: scanRes.metrics.emptyThreshold,
-          filledThreshold: scanRes.metrics.filledThreshold,
-          rotated180: scanRes.metrics.rotated180,
+          status: ScanPipelineStatus.noSheetDetected,
+          instruction: analysis.error ??
+              'Sheet border not found. Fit the whole sheet border in frame.',
+          detectedMarkers: const [],
+          blurVariance: 0.0,
+          glareRatio: 0.0,
+          sheetAreaRatio: 0.0,
           cvElapsedMs: sw.elapsedMilliseconds,
         );
       }
 
-      final questions = scanRes.questions
-          .map(QuestionClassification.fromOmrResult)
-          .toList(growable: false);
-      final setClass = SetClassification.fromOmrResult(
-        setCount: req.layoutSetCount,
-        result: scanRes.setResult,
-      );
+      final normQuad = scanOut.sourceWidth > 0 && scanOut.sourceHeight > 0
+          ? analysis.corners
+              .map(
+                (p) => LayoutPoint(
+                  (p.x / scanOut.sourceWidth).clamp(0.0, 1.0),
+                  (p.y / scanOut.sourceHeight).clamp(0.0, 1.0),
+                ),
+              )
+              .toList(growable: false)
+          : const <LayoutPoint>[];
+
+      var area2 = 0.0;
+      for (var i = 0; i < normQuad.length; i++) {
+        final a = normQuad[i];
+        final b = normQuad[(i + 1) % 4];
+        area2 += a.x * b.y - b.x * a.y;
+      }
+      final areaRatio = area2.abs() * 0.5;
+
+      final questions = <QuestionClassification>[];
+      for (var i = 0; i < analysis.selections.length; i++) {
+        final qNo = i + 1;
+        final sel = analysis.selections[i];
+        final vals = i < analysis.bubbleValues.length
+            ? analysis.bubbleValues[i]
+            : const [1.0, 1.0, 1.0, 1.0];
+        final fillScores = vals
+            .map((v) => ((1.0 - v) * 1.4).clamp(0.0, 1.0))
+            .toList(growable: false);
+
+        final detectedOptions = <int>[];
+        for (var j = 0; j < sel.length; j++) {
+          final idx = EamcetOmrEngine.letters.indexOf(sel[j]);
+          if (idx >= 0) detectedOptions.add(idx);
+        }
+        detectedOptions.sort();
+
+        final Status omrStatus;
+        final QuestionReadStatus readStatus;
+        final AnswerFlag flag;
+        if (detectedOptions.isEmpty) {
+          omrStatus = Status.blank;
+          readStatus = QuestionReadStatus.blank;
+          flag = AnswerFlag.none;
+        } else if (detectedOptions.length == 1) {
+          omrStatus = Status.marked;
+          readStatus = QuestionReadStatus.answered;
+          flag = AnswerFlag.none;
+        } else {
+          omrStatus = Status.multiple;
+          readStatus = QuestionReadStatus.multiple;
+          flag = AnswerFlag.multiple;
+        }
+
+        final sortedVals = List<double>.from(fillScores)..sort((a, b) => b.compareTo(a));
+        final conf = sortedVals.length >= 2
+            ? (sortedVals[0] - sortedVals[1]).abs()
+            : 1.0;
+
+        questions.add(
+          QuestionClassification(
+            questionNumber: qNo,
+            fillScores: fillScores,
+            detectedOptions: detectedOptions,
+            status: readStatus,
+            flag: flag,
+            omrStatus: omrStatus,
+            confidence: conf,
+          ),
+        );
+      }
+
+      // Scale canonical (769 × 1114) bubble centers proportionally into
+      // template.warpedWidth × template.warpedHeight so SheetAnswerOverlayView
+      // draws every ring at subpixel precision on the 769 × 1114 cropped PNG.
+      final scaleX = template.warpedWidth / EamcetOmrEngine.frameW;
+      final scaleY = template.warpedHeight / EamcetOmrEngine.frameH;
+      final refined = <int, List<Point2D>>{
+        for (var i = 0; i < analysis.canonicalPositions.length; i++)
+          i + 1: analysis.canonicalPositions[i]
+              .map((p) => Point2D(p.x * scaleX, p.y * scaleY))
+              .toList(growable: false),
+      };
+
+      final defaultPng =
+          scanOut.deepColorPngBytes ?? scanOut.deepInkPngBytes;
+
+      final markers = normQuad.length == 4
+          ? [
+              for (var i = 0; i < 4; i++)
+                DetectedMarkerOverlay(id: i, cornersNormalized: [normQuad[i]]),
+            ]
+          : const <DetectedMarkerOverlay>[];
+
+      final minSide = math.min(scanOut.sourceWidth, scanOut.sourceHeight).toDouble();
 
       return CvWorkerResponse(
         id: req.id,
         status: ScanPipelineStatus.ready,
-        instruction: scanRes.message,
-        detectedMarkers: overlays,
-        detectedQuadNormalized: quadLayoutPts,
-        blurVariance: scanRes.metrics.blurVariance,
-        glareRatio: scanRes.metrics.glareRatio,
-        sheetAreaRatio: scanRes.metrics.sheetAreaRatio,
-        sourceBubblePx: scanRes.metrics.sourceBubblePx,
-        maxRuleLineOffsetPx: scanRes.metrics.maxRuleLineOffsetCanonPx,
-        sheetQuality: scanRes.metrics.sheetQuality,
-        mu0: scanRes.metrics.mu0,
-        mu1: scanRes.metrics.mu1,
-        emptyThreshold: scanRes.metrics.emptyThreshold,
-        filledThreshold: scanRes.metrics.filledThreshold,
-        rotated180: scanRes.metrics.rotated180,
-        warpedWidth: scanRes.warpedWidth,
-        warpedHeight: scanRes.warpedHeight,
+        instruction: analysis.warn.isNotEmpty
+            ? analysis.warn
+            : (analysis.lowLight
+                ? 'Low-light sheet enhanced & scored'
+                : (analysis.rotDeg != 0
+                    ? 'Auto-rotated ${analysis.rotDeg}° & scored'
+                    : 'Sheet ready')),
+        detectedMarkers: markers,
+        detectedQuadNormalized: normQuad,
+        blurVariance: 100.0,
+        glareRatio: 0.0,
+        sheetAreaRatio: areaRatio,
+        sourceBubblePx: (minSide * 0.015).clamp(10.0, 40.0),
+        maxRuleLineOffsetPx: 0.0,
+        sheetQuality: 0.85,
+        mu0: 0.08,
+        mu1: 0.90,
+        emptyThreshold: 0.25,
+        filledThreshold: 0.55,
+        rotated180: analysis.flipped,
+        rotDeg: analysis.rotDeg,
+        lowLight: analysis.lowLight,
+        warn: analysis.warn,
+        warpedWidth: EamcetOmrEngine.frameW,
+        warpedHeight: EamcetOmrEngine.frameH,
         cvElapsedMs: sw.elapsedMilliseconds,
-        setClassification: setClass,
         questions: questions,
-        refinedCentersByQuestion: scanRes.refinedCentersByQuestion,
-        warpedGrayBytes: scanRes.warpedGrayBytes,
-        warpedPngBytes: scanRes.warpedPngBytes,
-        alignedOverlayPngBytes: scanRes.alignedOverlayPngBytes,
+        refinedCentersByQuestion: refined,
+        warpedGrayBytes: Uint8List(0),
+        warpedPngBytes: defaultPng,
+        deepInkPngBytes: scanOut.deepInkPngBytes,
       );
     } catch (e) {
       return CvWorkerResponse(
         id: req.id,
         status: ScanPipelineStatus.noSheetDetected,
-        instruction: 'Processing error: $e',
+        instruction: 'Scan error: $e',
         detectedMarkers: const [],
         blurVariance: 0,
         glareRatio: 0,
@@ -467,19 +604,4 @@ class OmrCvWorker {
       );
     }
   }
-
-  static ScanPipelineStatus _mapRejectStatus(ScanRejectReason r) => switch (r) {
-        ScanRejectReason.none => ScanPipelineStatus.ready,
-        ScanRejectReason.unreadableImage => ScanPipelineStatus.noSheetDetected,
-        ScanRejectReason.noPageBorder => ScanPipelineStatus.noSheetDetected,
-        ScanRejectReason.borderClipped => ScanPipelineStatus.partialMarkers,
-        ScanRejectReason.tooSmall => ScanPipelineStatus.tooSmall,
-        ScanRejectReason.badAspectRatio => ScanPipelineStatus.badAspectRatio,
-        ScanRejectReason.badPerspective => ScanPipelineStatus.badPerspective,
-        ScanRejectReason.lowResolution => ScanPipelineStatus.lowResolution,
-        ScanRejectReason.blurry => ScanPipelineStatus.blurry,
-        ScanRejectReason.glare => ScanPipelineStatus.glare,
-        ScanRejectReason.alignmentFailed => ScanPipelineStatus.alignmentFailed,
-        ScanRejectReason.unreadableMarks => ScanPipelineStatus.unreadableMarks,
-      };
 }

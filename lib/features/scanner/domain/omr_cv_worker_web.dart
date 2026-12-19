@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:image/image.dart' as img;
+
 import '../../../core/layout/sheet_layout.dart';
 import '../../../core/scoring/omr_thresholds.dart';
 import 'omr_cv_types.dart';
@@ -20,7 +22,7 @@ class OmrCvWorker {
       areaRatio: 0,
       sharpnessVariance: 0,
       isQualityAcceptable: false,
-      guidance: 'Live OpenCV scanner runs on Android / iOS native builds.',
+      guidance: 'Use native camera/upload mode to scan sheets.',
       elapsedMs: 0,
     );
   }
@@ -34,8 +36,7 @@ class OmrCvWorker {
     return const CvWorkerResponse(
       id: 0,
       status: ScanPipelineStatus.noSheetDetected,
-      instruction:
-          'OpenCV OMR scanner runs on Android / iOS / desktop native builds (unavailable in web browser).',
+      instruction: 'OMR scanning runs on native Android / iOS / desktop builds.',
       detectedMarkers: [],
       blurVariance: 0,
       glareRatio: 0,
@@ -62,8 +63,15 @@ class OmrCvWorker {
     Uint8List grayBytes, {
     required int width,
     required int height,
-  }) {
-    throw UnsupportedError('PNG encoding from raw OpenCV mat requires native runtime');
+  }) async {
+    final image = img.Image.fromBytes(
+      width: width,
+      height: height,
+      bytes: grayBytes.buffer,
+      bytesOffset: grayBytes.offsetInBytes,
+      numChannels: 1,
+    );
+    return Uint8List.fromList(img.encodePng(image, level: 3));
   }
 
   void dispose() {}

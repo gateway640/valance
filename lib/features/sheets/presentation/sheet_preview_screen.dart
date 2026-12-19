@@ -183,7 +183,7 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   subtitle: Text(
-                    'Avoid "Fit to Page" if possible so ArUco markers and bubbles stay crisp. Slight printer scaling is tolerated.',
+                    'Avoid "Fit to Page" if possible so sheet borders and bubbles stay crisp. Slight printer scaling is tolerated.',
                   ),
                 ),
               ),
