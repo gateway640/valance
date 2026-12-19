@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -94,7 +93,7 @@ class _AppLockGateState extends ConsumerState<_AppLockGate> {
       if (ok) {
         widget.onUnlocked();
       } else {
-        setState(() => _error = 'Incorrect PIN. Please try again.');
+        setState(() => _error = 'Incorrect PIN');
       }
     } catch (e) {
       if (!mounted) return;
@@ -115,15 +114,18 @@ class _AppLockGateState extends ConsumerState<_AppLockGate> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 72,
-                    height: 72,
+                    width: 60,
+                    height: 60,
                     decoration: BoxDecoration(
-                      color: AppTheme.primary.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
+                      color: AppTheme.primarySoft,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      border: Border.all(
+                        color: AppTheme.primary.withValues(alpha: 0.2),
+                      ),
                     ),
                     child: const Icon(
-                      CupertinoIcons.lock_fill,
-                      size: 32,
+                      Icons.lock_outline_rounded,
+                      size: 26,
                       color: AppTheme.primary,
                     ),
                   ),
@@ -136,17 +138,18 @@ class _AppLockGateState extends ConsumerState<_AppLockGate> {
                   Text(
                     AppConstants.collegeName,
                     style: Theme.of(context).textTheme.bodySmall,
+                    textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: AppSpace.xl),
+                  const SizedBox(height: AppSpace.lg),
                   TextField(
                     controller: _pinCtrl,
                     obscureText: true,
                     keyboardType: TextInputType.number,
                     textAlign: TextAlign.center,
                     decoration: InputDecoration(
-                      labelText: 'Enter PIN',
+                      labelText: 'PIN',
                       errorText: _error,
-                      prefixIcon: const Icon(CupertinoIcons.lock),
+                      prefixIcon: const Icon(Icons.pin_outlined, size: 18),
                     ),
                     onSubmitted: (_) => _verifyPin(),
                   ),
@@ -162,8 +165,8 @@ class _AppLockGateState extends ConsumerState<_AppLockGate> {
                     const SizedBox(height: AppSpace.sm),
                     TextButton.icon(
                       onPressed: _tryBiometric,
-                      icon: const Icon(Icons.fingerprint),
-                      label: const Text('Use Biometrics'),
+                      icon: const Icon(Icons.fingerprint_rounded, size: 18),
+                      label: const Text('Use biometrics'),
                     ),
                   ],
                 ],

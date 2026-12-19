@@ -1,6 +1,3 @@
-import 'dart:ui';
-
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -37,11 +34,15 @@ class MainShell extends StatelessWidget {
               selectedIndex: currentIndex,
               onDestinationSelected: _onTap,
               backgroundColor: AppTheme.surface,
-              indicatorColor: AppTheme.primary.withValues(alpha: 0.12),
+              indicatorColor: AppTheme.primarySoft,
+              indicatorShape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
               labelType: NavigationRailLabelType.all,
-              selectedIconTheme: const IconThemeData(color: AppTheme.primary),
+              selectedIconTheme:
+                  const IconThemeData(color: AppTheme.primary, size: 20),
               unselectedIconTheme:
-                  const IconThemeData(color: AppTheme.textSecondary),
+                  const IconThemeData(color: AppTheme.textMuted, size: 20),
               selectedLabelTextStyle: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -54,24 +55,27 @@ class MainShell extends StatelessWidget {
               ),
               destinations: const [
                 NavigationRailDestination(
-                  icon: Icon(CupertinoIcons.house),
-                  selectedIcon: Icon(CupertinoIcons.house_fill),
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
                   label: Text('Home'),
                 ),
                 NavigationRailDestination(
-                  icon: Icon(CupertinoIcons.person_2),
-                  selectedIcon: Icon(CupertinoIcons.person_2_fill),
+                  icon: Icon(Icons.groups_outlined),
+                  selectedIcon: Icon(Icons.groups_rounded),
                   label: Text('Students'),
                 ),
                 NavigationRailDestination(
-                  icon: Icon(CupertinoIcons.qrcode_viewfinder),
-                  selectedIcon: Icon(CupertinoIcons.qrcode_viewfinder),
+                  icon: Icon(Icons.document_scanner_outlined),
+                  selectedIcon: Icon(Icons.document_scanner_rounded),
                   label: Text('Scan'),
                 ),
               ],
             ),
             const VerticalDivider(
-                width: 1, thickness: 1, color: AppTheme.border),
+              width: 1,
+              thickness: 1,
+              color: AppTheme.border,
+            ),
             Expanded(child: navigationShell),
           ],
         ),
@@ -80,54 +84,62 @@ class MainShell extends StatelessWidget {
 
     return Scaffold(
       body: navigationShell,
-      bottomNavigationBar: ClipRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: Container(
-            decoration: BoxDecoration(
-              color: AppTheme.surface.withValues(alpha: 0.92),
-              border: const Border(
-                top: BorderSide(color: AppTheme.border, width: 0.8),
-              ),
-            ),
-            child: NavigationBar(
-              selectedIndex: currentIndex,
-              onDestinationSelected: _onTap,
-              height: 64,
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              surfaceTintColor: Colors.transparent,
-              indicatorColor: AppTheme.primary.withValues(alpha: 0.12),
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(CupertinoIcons.house,
-                      color: AppTheme.textSecondary),
-                  selectedIcon:
-                      Icon(CupertinoIcons.house_fill, color: AppTheme.primary),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: Icon(CupertinoIcons.person_2,
-                      color: AppTheme.textSecondary),
-                  selectedIcon: Icon(CupertinoIcons.person_2_fill,
-                      color: AppTheme.primary),
-                  label: 'Students',
-                ),
-                NavigationDestination(
-                  icon: Icon(
-                    CupertinoIcons.qrcode_viewfinder,
-                    color: AppTheme.textSecondary,
-                  ),
-                  selectedIcon: Icon(
-                    CupertinoIcons.qrcode_viewfinder,
-                    color: AppTheme.primary,
-                  ),
-                  label: 'Scan',
-                ),
-              ],
-            ),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: AppTheme.surface,
+          border: Border(
+            top: BorderSide(color: AppTheme.border, width: 1),
           ),
+        ),
+        child: NavigationBar(
+          selectedIndex: currentIndex,
+          onDestinationSelected: _onTap,
+          height: 62,
+          backgroundColor: AppTheme.surface,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          indicatorColor: AppTheme.primarySoft,
+          indicatorShape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+          ),
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined, size: 20, color: AppTheme.textMuted),
+              selectedIcon: Icon(
+                Icons.home_rounded,
+                size: 20,
+                color: AppTheme.primary,
+              ),
+              label: 'Home',
+            ),
+            NavigationDestination(
+              icon: Icon(
+                Icons.groups_outlined,
+                size: 20,
+                color: AppTheme.textMuted,
+              ),
+              selectedIcon: Icon(
+                Icons.groups_rounded,
+                size: 20,
+                color: AppTheme.primary,
+              ),
+              label: 'Students',
+            ),
+            NavigationDestination(
+              icon: Icon(
+                Icons.document_scanner_outlined,
+                size: 20,
+                color: AppTheme.textMuted,
+              ),
+              selectedIcon: Icon(
+                Icons.document_scanner_rounded,
+                size: 20,
+                color: AppTheme.primary,
+              ),
+              label: 'Scan',
+            ),
+          ],
         ),
       ),
     );

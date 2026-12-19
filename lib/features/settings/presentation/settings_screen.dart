@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import '../../../app/providers.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/smooth_ui.dart';
+import '../../exams/presentation/exam_share_dialogs.dart';
 import 'settings_controller.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -30,19 +32,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final ctrl = TextEditingController();
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
+      builder: (ctx) => AppDialog(
+        title: title,
         content: TextField(
           controller: ctrl,
           obscureText: true,
           decoration: InputDecoration(
             labelText: 'Passphrase (min 4 chars)',
             hintText: hint,
-            border: const OutlineInputBorder(),
           ),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Cancel'),
           ),
@@ -57,13 +58,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _exportBackup() async {
     final pass = await _askPassphrase(
-      title: 'Encrypt Backup',
-      hint: 'Enter a strong passphrase to remember',
+      title: 'Encrypt backup',
+      hint: 'Enter a passphrase to remember',
     );
     if (pass == null || pass.length < 4) {
       if (pass != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Passphrase must be at least 4 characters.')),
+          const SnackBar(
+            content: Text('Passphrase must be at least 4 characters'),
+          ),
         );
       }
       return;
@@ -81,7 +84,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Encrypted backup exported.')),
+          const SnackBar(content: Text('Encrypted backup exported')),
         );
       }
     } catch (e) {
@@ -95,14 +98,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _restoreBackup() async {
     try {
-      final picked = await FilePicker.pickFile(
-        type: FileType.any,
-      );
+      final picked = await FilePicker.pickFile(type: FileType.any);
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
 
       final pass = await _askPassphrase(
-        title: 'Decrypt & Restore Backup',
+        title: 'Decrypt & restore backup',
         hint: 'Enter the backup passphrase',
       );
       if (pass == null || pass.isEmpty) return;
@@ -112,7 +113,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           .restoreEncryptedBackup(bytes: bytes, passphrase: pass);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Backup restored cleanly.')),
+          const SnackBar(content: Text('Backup restored cleanly')),
         );
       }
     } catch (e) {
@@ -133,8 +134,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Set App Lock PIN'),
+        builder: (ctx, setLocal) => AppDialog(
+          title: 'Set app lock PIN',
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -145,20 +146,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 maxLength: 8,
                 decoration: const InputDecoration(
                   labelText: '4–8 digit PIN',
-                  border: OutlineInputBorder(),
                 ),
               ),
               if (canBio)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Also allow fingerprint / device unlock'),
+                  title: const Text(
+                    'Allow fingerprint or device unlock',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+                  ),
                   value: bio,
                   onChanged: (v) => setLocal(() => bio = v),
                 ),
             ],
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
               onPressed: () => Navigator.of(ctx).pop(false),
               child: const Text('Cancel'),
             ),
@@ -180,7 +183,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ref.invalidate(appLockConfigProvider);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('App lock enabled.')),
+            const SnackBar(content: Text('App lock enabled')),
           );
         }
       } catch (e) {
@@ -194,35 +197,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _confirmDeleteAllData() async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showAppConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete All App Data?'),
-        content: const Text(
-          'This permanently deletes college info, all students, exams, scanned sheet images, results, and settings from this device. Export a backup first if needed.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete Everything'),
-          ),
-        ],
-      ),
+      title: 'Delete all app data',
+      message:
+          'This permanently deletes college info, students, exams, scanned sheet images, results, and settings from this device.',
+      confirmLabel: 'Delete everything',
+      destructive: true,
     );
-    if (confirm == true) {
+    if (confirm) {
       try {
         await deleteAllAppData(ref);
         ref.invalidate(appLockConfigProvider);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('All data deleted.')),
+            const SnackBar(content: Text('All data deleted')),
           );
           context.go('/');
         }
@@ -247,8 +236,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _templateCtrl.text = templateAsync.value!;
     }
 
-    final cs = Theme.of(context).colorScheme;
-
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ResponsiveBody(
@@ -256,209 +243,250 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           padding: const EdgeInsets.all(AppSpace.md),
           children: [
             if (settingsState.isLoading)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpace.sm),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  child: const LinearProgressIndicator(minHeight: 5),
-                ),
+              const Padding(
+                padding: EdgeInsets.only(bottom: AppSpace.sm),
+                child: LinearProgressIndicator(minHeight: 3),
               ),
 
-            // Fixed College Info (Non-editable)
             const CollegeBrandHeader(compact: true),
             const SizedBox(height: AppSpace.sm),
 
-          // WhatsApp Template
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'WhatsApp Message Template',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _templateCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
+            // Shared exam package import
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Import shared exam (.valance)',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final token in const [
-                        '{student}',
-                        '{pin}',
-                        '{score}',
-                        '{max}',
-                        '{exam}',
-                        '{date}',
-                        '{college}',
-                      ])
-                        ActionChip(
-                          label: Text(token),
-                          onPressed: () {
-                            _templateCtrl.text =
-                                '${_templateCtrl.text} $token'.trim();
-                          },
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      FilledButton.icon(
-                        onPressed: () async {
-                          await ref
-                              .read(whatsAppTemplateProvider.notifier)
-                              .saveTemplate(_templateCtrl.text);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('WhatsApp template saved.'),
-                              ),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.save),
-                        label: const Text('Save Template'),
+                    const SizedBox(height: AppSpace.xxs),
+                    Text(
+                      'Import a complete exam package shared by another lecturer, including keys, students, and scanned answer scripts.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    FilledButton.tonalIcon(
+                      onPressed: () => showImportExamPackageFlow(
+                        context: context,
+                        ref: ref,
                       ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () async {
-                          _templateCtrl.text =
-                              AppConstants.defaultWhatsAppTemplate;
-                          await ref
-                              .read(whatsAppTemplateProvider.notifier)
-                              .resetDefault();
-                        },
-                        child: const Text('Reset Default'),
-                      ),
-                    ],
-                  ),
-                ],
+                      icon: const Icon(Icons.file_download_outlined, size: 17),
+                      label: const Text('Import .valance exam'),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: AppSpace.sm),
 
-          // App Lock
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'App Lock & Privacy',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 8),
-                  lockAsync.when(
-                    data: (cfg) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+            // WhatsApp Template
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'WhatsApp message template',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: AppSpace.xs),
+                    TextField(
+                      controller: _templateCtrl,
+                      maxLines: 3,
+                    ),
+                    const SizedBox(height: AppSpace.xs),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
                       children: [
-                        Text(
-                          cfg.enabled
-                              ? 'App lock is ENABLED${cfg.biometricEnabled ? " (PIN + Biometrics)" : " (PIN)"}'
-                              : 'App lock is currently OFF',
+                        for (final token in const [
+                          '{student}',
+                          '{pin}',
+                          '{score}',
+                          '{max}',
+                          '{exam}',
+                          '{date}',
+                          '{college}',
+                        ])
+                          ActionChip(
+                            label: Text(token),
+                            onPressed: () {
+                              _templateCtrl.text =
+                                  '${_templateCtrl.text} $token'.trim();
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    Row(
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () async {
+                            await ref
+                                .read(whatsAppTemplateProvider.notifier)
+                                .saveTemplate(_templateCtrl.text);
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('WhatsApp template saved'),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.save_outlined, size: 17),
+                          label: const Text('Save template'),
                         ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 10,
-                          children: [
-                            FilledButton.tonalIcon(
-                              onPressed: _configurePin,
-                              icon: const Icon(Icons.lock_outline),
-                              label: Text(
-                                cfg.enabled ? 'Change PIN' : 'Enable App Lock',
-                              ),
-                            ),
-                            if (cfg.enabled)
-                              OutlinedButton(
-                                onPressed: () async {
-                                  await ref
-                                      .read(appLockServiceProvider)
-                                      .disableLock();
-                                  ref.invalidate(appLockConfigProvider);
-                                },
-                                child: const Text('Disable'),
-                              ),
-                          ],
+                        const SizedBox(width: AppSpace.xs),
+                        TextButton(
+                          onPressed: () async {
+                            _templateCtrl.text =
+                                AppConstants.defaultWhatsAppTemplate;
+                            await ref
+                                .read(whatsAppTemplateProvider.notifier)
+                                .resetDefault();
+                          },
+                          child: const Text('Reset default'),
                         ),
                       ],
                     ),
-                    loading: () => const CircularProgressIndicator(),
-                    error: (e, _) => Text('Lock error: $e'),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: AppSpace.sm),
 
-          // Encrypted Backup & Restore
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Encrypted Backup & Restore',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Exports AES-GCM encrypted database, student photos, and scanned sheet images.',
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      FilledButton.icon(
-                        onPressed:
-                            settingsState.isLoading ? null : _exportBackup,
-                        icon: const Icon(Icons.enhanced_encryption_outlined),
-                        label: const Text('Export Encrypted Backup'),
+            // App Lock
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'App lock & privacy',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: AppSpace.xs),
+                    lockAsync.when(
+                      data: (cfg) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            cfg.enabled
+                                ? 'App lock is active${cfg.biometricEnabled ? " (PIN + biometrics)" : " (PIN)"}'
+                                : 'App lock is currently off',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: AppSpace.sm),
+                          Wrap(
+                            spacing: AppSpace.xs,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: _configurePin,
+                                icon: const Icon(Icons.lock_outline_rounded, size: 17),
+                                label: Text(
+                                  cfg.enabled ? 'Change PIN' : 'Enable app lock',
+                                ),
+                              ),
+                              if (cfg.enabled)
+                                OutlinedButton(
+                                  onPressed: () async {
+                                    await ref
+                                        .read(appLockServiceProvider)
+                                        .disableLock();
+                                    ref.invalidate(appLockConfigProvider);
+                                  },
+                                  child: const Text('Disable'),
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
-                      OutlinedButton.icon(
-                        onPressed:
-                            settingsState.isLoading ? null : _restoreBackup,
-                        icon: const Icon(Icons.restore_page_outlined),
-                        label: const Text('Restore Backup'),
-                      ),
-                    ],
-                  ),
-                ],
+                      loading: () => const SmoothLoadingView(),
+                      error: (e, _) => Text('Lock error: $e'),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: AppSpace.sm),
 
-          // Delete All Data
-          Card(
-            color: cs.errorContainer.withValues(alpha: 0.4),
-            child: ListTile(
-              leading: Icon(Icons.delete_forever_outlined, color: cs.error),
-              title: Text(
-                'Delete All Data',
-                style: TextStyle(color: cs.error, fontWeight: FontWeight.bold),
+            // Encrypted Backup & Restore
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Encrypted device backup',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: AppSpace.xxs),
+                    Text(
+                      'Exports an AES-GCM encrypted snapshot of the entire local database, student photos, and scanned sheet PNGs.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    Wrap(
+                      spacing: AppSpace.xs,
+                      runSpacing: AppSpace.xs,
+                      children: [
+                        FilledButton.icon(
+                          onPressed:
+                              settingsState.isLoading ? null : _exportBackup,
+                          icon: const Icon(
+                            Icons.enhanced_encryption_outlined,
+                            size: 17,
+                          ),
+                          label: const Text('Export backup'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed:
+                              settingsState.isLoading ? null : _restoreBackup,
+                          icon: const Icon(Icons.restore_page_outlined, size: 17),
+                          label: const Text('Restore backup'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-              subtitle: const Text(
-                'Permanently erase all exams, students, scans, and files.',
-              ),
-              onTap: _confirmDeleteAllData,
             ),
-          ),
-        ],
+            const SizedBox(height: AppSpace.sm),
+
+            // Delete All Data
+            Container(
+              decoration: BoxDecoration(
+                color: AppTheme.dangerSoft,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                border: Border.all(
+                  color: AppTheme.danger.withValues(alpha: 0.25),
+                ),
+              ),
+              child: ListTile(
+                leading: const Icon(
+                  Icons.delete_forever_outlined,
+                  color: AppTheme.danger,
+                ),
+                title: const Text(
+                  'Delete all data',
+                  style: TextStyle(
+                    color: AppTheme.danger,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Permanently erase all exams, students, scans, and files.',
+                ),
+                onTap: _confirmDeleteAllData,
+              ),
+            ),
+          ],
         ),
       ),
     );

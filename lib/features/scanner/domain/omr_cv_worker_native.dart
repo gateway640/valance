@@ -53,6 +53,26 @@ class _CvLiveWorkerResponse {
   final OmrLiveFrameResult liveResult;
 }
 
+class _RenderDeepInkRequest {
+  const _RenderDeepInkRequest({
+    required this.id,
+    required this.replyPort,
+  });
+
+  final int id;
+  final SendPort replyPort;
+}
+
+class _RenderDeepInkResponse {
+  const _RenderDeepInkResponse({
+    required this.id,
+    this.pngBytes,
+  });
+
+  final int id;
+  final Uint8List? pngBytes;
+}
+
 /// Long-lived background isolate executing the pure-Dart RGBA EAMCET OMR engine
 /// (`lib/omr/eamcet_omr_engine.dart`, zero OpenCV/ZXing).
 class OmrCvWorker {
@@ -61,8 +81,11 @@ class OmrCvWorker {
   RawReceivePort? _receivePort;
   final Map<int, Completer<CvWorkerResponse>> _pendingFull = {};
   final Map<int, Completer<OmrLiveFrameResult>> _pendingLive = {};
+  final Map<int, Completer<Uint8List?>> _pendingInk = {};
   int _nextId = 1;
   Completer<void>? _starting;
+
+  static Object? _cachedPrepared;
 
   Future<void> ensureStarted() async {
     if (_workerSendPort != null) return;
@@ -77,6 +100,8 @@ class OmrCvWorker {
         _pendingFull.remove(msg.id)?.complete(msg);
       } else if (msg is _CvLiveWorkerResponse) {
         _pendingLive.remove(msg.id)?.complete(msg.liveResult);
+      } else if (msg is _RenderDeepInkResponse) {
+        _pendingInk.remove(msg.id)?.complete(msg.pngBytes);
       }
     });
 
@@ -191,6 +216,20 @@ class OmrCvWorker {
     return completer.future;
   }
 
+  Future<Uint8List?> renderDeepInkPng() async {
+    await ensureStarted();
+    final id = _nextId++;
+    final completer = Completer<Uint8List?>();
+    _pendingInk[id] = completer;
+    _workerSendPort!.send(
+      _RenderDeepInkRequest(
+        id: id,
+        replyPort: _receivePort!.sendPort,
+      ),
+    );
+    return completer.future;
+  }
+
   Future<Uint8List> encodeGrayToPng(
     Uint8List grayBytes, {
     required int width,
@@ -204,7 +243,7 @@ class OmrCvWorker {
         bytesOffset: grayBytes.offsetInBytes,
         numChannels: 1,
       );
-      return Uint8List.fromList(img.encodePng(image, level: 3));
+      return Uint8List.fromList(img.encodePng(image, level: 1));
     });
   }
 
@@ -219,8 +258,12 @@ class OmrCvWorker {
         c.completeError(StateError('OmrCvWorker disposed'));
       }
     }
+    for (final c in _pendingInk.values) {
+      if (!c.isCompleted) c.complete(null);
+    }
     _pendingFull.clear();
     _pendingLive.clear();
+    _pendingInk.clear();
     _receivePort?.close();
     _receivePort = null;
     _isolate?.kill(priority: Isolate.immediate);
@@ -238,6 +281,17 @@ class OmrCvWorker {
           final response = _processFullInIsolate(msg);
           msg.replyPort.send(response);
         }
+      } else if (msg is _RenderDeepInkRequest) {
+        final prep = _cachedPrepared;
+        Uint8List? png;
+        if (prep != null) {
+          png = EamcetOmrEngine.encodePreparedPng(
+            prep,
+            SheetEnhanceMode.ink,
+            pngLevel: 1,
+          );
+        }
+        msg.replyPort.send(_RenderDeepInkResponse(id: msg.id, pngBytes: png));
       }
     });
 
@@ -304,18 +358,20 @@ class OmrCvWorker {
         );
       }
 
-      final down = _frameToRgba(f, maxDim: 520);
-      final corners = EamcetOmrEngine.detectLiveFrameCorners(
+      final down = _frameToRgba(f, maxDim: 420);
+      final liveInfo = EamcetOmrEngine.detectLiveFrameInfo(
         down.rgba,
         down.width,
         down.height,
       );
+      final corners = liveInfo.corners;
+      final sharpness = liveInfo.sharpness;
       if (corners == null || corners.length != 4) {
         return OmrLiveFrameResult(
           pageFound: false,
           quadNormalized: const [],
           areaRatio: 0.0,
-          sharpnessVariance: 0.0,
+          sharpnessVariance: sharpness,
           isQualityAcceptable: false,
           guidance: 'Fit the whole sheet border in frame',
           elapsedMs: sw.elapsedMilliseconds,
@@ -332,17 +388,21 @@ class OmrCvWorker {
       final norm = corners
           .map((p) => LayoutPoint(p.x / down.width, p.y / down.height))
           .toList(growable: false);
-      final ok = areaRatio >= 0.10;
+      final areaOk = areaRatio >= 0.10;
+      final sharpOk = sharpness >= 10.0;
+      final ok = areaOk && sharpOk;
 
       return OmrLiveFrameResult(
-        pageFound: ok,
+        pageFound: areaOk,
         quadNormalized: norm,
         areaRatio: areaRatio,
-        sharpnessVariance: 100.0,
+        sharpnessVariance: sharpness,
         isQualityAcceptable: ok,
         guidance: ok
             ? 'Sheet locked — hold steady'
-            : 'Move closer so the sheet fills more of the frame',
+            : (!areaOk
+                ? 'Move closer so the sheet fills the frame'
+                : 'Hold steady to reduce camera blur'),
         elapsedMs: sw.elapsedMilliseconds,
       );
     } catch (e) {
@@ -366,62 +426,64 @@ class OmrCvWorker {
 
       late final OmrFullScanOutput scanOut;
       if (req.encodedImageBytes != null) {
-        scanOut = EamcetOmrEngine.scanEncodedBytesSync(
+        final extracted = EamcetOmrEngine.extractAndAnalyzeEncodedSync(
           req.encodedImageBytes!,
           questionCount: nq,
         );
+        _cachedPrepared = extracted.prepared;
+        Uint8List? deepPng;
+        Uint8List? inkPng;
+        if (extracted.analysis.accepted &&
+            extracted.prepared != null &&
+            req.encodeWarpedPng) {
+          deepPng = EamcetOmrEngine.encodePreparedPng(
+            extracted.prepared!,
+            SheetEnhanceMode.deep,
+            pngLevel: 1,
+          );
+          if (extracted.analysis.lowLight) {
+            inkPng = EamcetOmrEngine.encodePreparedPng(
+              extracted.prepared!,
+              SheetEnhanceMode.ink,
+              pngLevel: 1,
+            );
+          }
+        }
+        scanOut = OmrFullScanOutput(
+          analysis: extracted.analysis,
+          sourceWidth: extracted.sourceWidth,
+          sourceHeight: extracted.sourceHeight,
+          originalPngBytes: null,
+          deepColorPngBytes: deepPng,
+          deepInkPngBytes: inkPng,
+        );
       } else if (req.cameraFrame != null) {
         final f = req.cameraFrame!;
-        final full = _frameToRgba(f, maxDim: 1600);
-        final res = EamcetOmrEngine.analyzeRgba(
+        final full = _frameToRgba(f, maxDim: 1400);
+        final evaluated = EamcetOmrEngine.analyzeAndRenderPreparedRgba(
           full.rgba,
           full.width,
           full.height,
           questionCount: nq,
         );
+        final res = evaluated.analysis;
+        final prep = evaluated.prepared;
+        _cachedPrepared = prep;
         Uint8List? deepPng;
         Uint8List? inkPng;
-        if (res.accepted && req.encodeWarpedPng) {
-          final deep = EamcetOmrEngine.enhanceRgba(
-            full.rgba,
-            full.width,
-            full.height,
-            res.corners,
-            mode: SheetEnhanceMode.deep,
+        if (res.accepted && prep != null && req.encodeWarpedPng) {
+          deepPng = EamcetOmrEngine.encodePreparedPng(
+            prep,
+            SheetEnhanceMode.deep,
+            pngLevel: 1,
           );
-          final ink = EamcetOmrEngine.enhanceRgba(
-            full.rgba,
-            full.width,
-            full.height,
-            res.corners,
-            mode: SheetEnhanceMode.ink,
-          );
-          deepPng = Uint8List.fromList(
-            img.encodePng(
-              img.Image.fromBytes(
-                width: deep.width,
-                height: deep.height,
-                bytes: deep.data.buffer,
-                bytesOffset: deep.data.offsetInBytes,
-                numChannels: 4,
-                order: img.ChannelOrder.rgba,
-              ),
-              level: 3,
-            ),
-          );
-          inkPng = Uint8List.fromList(
-            img.encodePng(
-              img.Image.fromBytes(
-                width: ink.width,
-                height: ink.height,
-                bytes: ink.data.buffer,
-                bytesOffset: ink.data.offsetInBytes,
-                numChannels: 4,
-                order: img.ChannelOrder.rgba,
-              ),
-              level: 3,
-            ),
-          );
+          if (res.lowLight) {
+            inkPng = EamcetOmrEngine.encodePreparedPng(
+              prep,
+              SheetEnhanceMode.ink,
+              pngLevel: 1,
+            );
+          }
         }
         scanOut = OmrFullScanOutput(
           analysis: res,
@@ -567,12 +629,12 @@ class OmrCvWorker {
                     : 'Sheet ready')),
         detectedMarkers: markers,
         detectedQuadNormalized: normQuad,
-        blurVariance: 100.0,
+        blurVariance: analysis.blurVariance,
         glareRatio: 0.0,
         sheetAreaRatio: areaRatio,
         sourceBubblePx: (minSide * 0.015).clamp(10.0, 40.0),
         maxRuleLineOffsetPx: 0.0,
-        sheetQuality: 0.85,
+        sheetQuality: analysis.sheetQuality,
         mu0: 0.08,
         mu1: 0.90,
         emptyThreshold: 0.25,

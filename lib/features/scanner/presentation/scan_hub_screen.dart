@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,14 +20,14 @@ class ScanHubScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Scan OMR Sheets'),
+        title: const Text('Scan sheets'),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: AppSpace.sm),
+            padding: const EdgeInsets.only(right: AppSpace.xs),
             child: TextButton.icon(
               onPressed: () => context.push('/cv-proof'),
-              icon: const Icon(CupertinoIcons.wand_stars, size: 18),
-              label: const Text('CV Proof'),
+              icon: const Icon(Icons.tune_rounded, size: 17),
+              label: const Text('Calibration'),
             ),
           ),
         ],
@@ -36,14 +35,14 @@ class ScanHubScreen extends ConsumerWidget {
       body: ResponsiveBody(
         child: AsyncBody<List<Exam>>(
           value: examsAsync,
-          loadingLabel: 'Loading exams...',
+          loadingLabel: 'Loading exams',
           builder: (exams) {
             if (exams.isEmpty) {
               return EmptyStateView(
-                icon: CupertinoIcons.qrcode_viewfinder,
+                icon: Icons.document_scanner_outlined,
                 title: 'No exams ready to scan',
                 subtitle:
-                    'Create an exam first so you can generate OMR sheets and scan student responses.',
+                    'Create an exam first so you can generate sheets and scan student scripts.',
                 actionLabel: 'Create Exam',
                 onAction: () => context.push('/exams/create'),
               );
@@ -51,14 +50,14 @@ class ScanHubScreen extends ConsumerWidget {
             return ListView.separated(
               padding: const EdgeInsets.all(AppSpace.md),
               itemCount: exams.length + 1,
-              separatorBuilder: (_, _) => const SizedBox(height: AppSpace.sm),
+              separatorBuilder: (_, _) => const SizedBox(height: AppSpace.xs),
               itemBuilder: (context, index) {
                 if (index == 0) {
                   return Container(
-                    padding: const EdgeInsets.all(AppSpace.md),
+                    padding: const EdgeInsets.all(AppSpace.sm),
                     decoration: BoxDecoration(
-                      color: AppTheme.primary.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(AppRadius.lg),
+                      color: AppTheme.primarySoft,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
                       border: Border.all(
                         color: AppTheme.primary.withValues(alpha: 0.2),
                       ),
@@ -66,14 +65,14 @@ class ScanHubScreen extends ConsumerWidget {
                     child: Row(
                       children: [
                         const Icon(
-                          CupertinoIcons.info_circle_fill,
+                          Icons.info_outline_rounded,
                           color: AppTheme.primary,
-                          size: 20,
+                          size: 18,
                         ),
                         const SizedBox(width: AppSpace.sm),
                         Expanded(
                           child: Text(
-                            'Choose an exam below to open the live OMR camera scanner.',
+                            'Choose an exam below to open the live OMR camera or batch photo scanner.',
                             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                   color: AppTheme.textPrimary,
                                   fontWeight: FontWeight.w500,
@@ -97,16 +96,16 @@ class ScanHubScreen extends ConsumerWidget {
                       child: Row(
                         children: [
                           Container(
-                            width: 44,
-                            height: 44,
+                            width: 40,
+                            height: 40,
                             decoration: BoxDecoration(
-                              color: AppTheme.primary.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(AppRadius.md),
+                              color: AppTheme.primarySoft,
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
                             ),
                             child: const Icon(
-                              CupertinoIcons.qrcode_viewfinder,
+                              Icons.document_scanner_outlined,
                               color: AppTheme.primary,
-                              size: 22,
+                              size: 20,
                             ),
                           ),
                           const SizedBox(width: AppSpace.sm),
@@ -120,10 +119,12 @@ class ScanHubScreen extends ConsumerWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                const SizedBox(height: AppSpace.xxs),
+                                const SizedBox(height: 2),
                                 Text(
                                   '${exam.subject} • ${exam.questionCount}Q • $dateStr',
-                                  style: Theme.of(context).textTheme.bodySmall,
+                                  style: AppTheme.tabular(
+                                    Theme.of(context).textTheme.bodySmall,
+                                  ),
                                 ),
                               ],
                             ),
@@ -132,9 +133,9 @@ class ScanHubScreen extends ConsumerWidget {
                           ExamStatusBadge(status: status),
                           const SizedBox(width: AppSpace.xs),
                           const Icon(
-                            CupertinoIcons.chevron_forward,
-                            size: 16,
-                            color: AppTheme.textSecondary,
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: AppTheme.textMuted,
                           ),
                         ],
                       ),

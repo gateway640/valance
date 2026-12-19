@@ -3,11 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../app/providers.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/money_marks.dart';
+import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/common_states.dart';
+import '../../../core/widgets/smooth_ui.dart';
 import '../data/exam_repository.dart';
+import 'exam_share_dialogs.dart';
 import 'exams_controller.dart';
 
 class ExamDashboardScreen extends ConsumerWidget {
@@ -23,159 +28,265 @@ class ExamDashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(examAsync.value?.name ?? 'Exam Dashboard'),
+        title: Text(examAsync.value?.name ?? 'Exam dashboard'),
         actions: [
           if (examAsync.value != null)
             IconButton(
-              tooltip: 'Edit Marking Scheme',
-              icon: const Icon(Icons.edit_note),
-              onPressed: () => _openEditSectionsDialog(
-                context,
-                ref,
-                examAsync.value!,
-                sectionsAsync.value ?? const [],
+              tooltip: 'Share exam package (.valance)',
+              icon: const Icon(Icons.share_outlined),
+              onPressed: () => showShareExamPackageDialog(
+                context: context,
+                ref: ref,
+                examId: examId,
               ),
             ),
           if (examAsync.value != null)
-            IconButton(
-              tooltip: 'Delete Exam',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () => _confirmDelete(context, ref, examAsync.value!),
+            AppActionMenu<String>(
+              tooltip: 'More exam options',
+              onSelected: (action) async {
+                final exam = examAsync.value!;
+                if (action == 'share') {
+                  await showShareExamPackageDialog(
+                    context: context,
+                    ref: ref,
+                    examId: examId,
+                  );
+                } else if (action == 'duplicate') {
+                  final newId = await ref
+                      .read(examRepositoryProvider)
+                      .duplicateExam(sourceExamId: exam.id);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Exam duplicated cleanly'),
+                      ),
+                    );
+                    context.push('/exams/$newId');
+                  }
+                } else if (action == 'marking') {
+                  await _openEditSectionsDialog(
+                    context,
+                    ref,
+                    exam,
+                    sectionsAsync.value ?? const [],
+                  );
+                } else if (action == 'delete') {
+                  await _confirmDelete(context, ref, exam);
+                }
+              },
+              entries: const [
+                AppMenuEntry(
+                  value: 'share',
+                  label: 'Share package (.valance)',
+                  subtitle: 'Exam, keys, students & answer scripts',
+                  icon: Icons.share_outlined,
+                ),
+                AppMenuEntry(
+                  value: 'duplicate',
+                  label: 'Duplicate exam',
+                  subtitle: 'Reuse sections, students & keys',
+                  icon: Icons.content_copy_outlined,
+                ),
+                AppMenuEntry(
+                  value: 'marking',
+                  label: 'Edit marking rules',
+                  icon: Icons.tune_rounded,
+                ),
+                AppMenuEntry(
+                  value: 'delete',
+                  label: 'Delete exam',
+                  icon: Icons.delete_outline_rounded,
+                  destructive: true,
+                ),
+              ],
             ),
         ],
       ),
-      body: AsyncBody<Exam?>(
-        value: examAsync,
-        builder: (exam) {
-          if (exam == null) {
-            return const EmptyStateView(
-              icon: Icons.assignment_late_outlined,
-              title: 'Exam not found',
-              subtitle: 'This exam may have been deleted.',
-            );
-          }
+      body: ResponsiveBody(
+        child: AsyncBody<Exam?>(
+          value: examAsync,
+          builder: (exam) {
+            if (exam == null) {
+              return const EmptyStateView(
+                icon: Icons.assignment_late_outlined,
+                title: 'Exam not found',
+                subtitle: 'This exam may have been deleted.',
+              );
+            }
 
-          final status = ExamStatus.fromDb(exam.status);
-          final isLocked = status != ExamStatus.draft;
-          final dateStr = DateFormat('dd MMM yyyy').format(exam.examDate);
-          final progress = progressAsync.value;
-          final cs = Theme.of(context).colorScheme;
+            final status = ExamStatus.fromDb(exam.status);
+            final isLocked = status != ExamStatus.draft;
+            final dateStr = DateFormat('dd MMM yyyy').format(exam.examDate);
+            final progress = progressAsync.value;
+            final flagTotal = (progress?.flaggedScansCount ?? 0) +
+                (progress?.incompleteScansCount ?? 0);
 
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${exam.subject} • ${exam.type}',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.bold),
+            return ListView(
+              padding: const EdgeInsets.all(AppSpace.md),
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpace.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${exam.subject} • ${exam.type}',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
                             ),
+                            ExamStatusBadge(status: status),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpace.xs),
+                        Text(
+                          '$dateStr  •  Code ${exam.code}  •  '
+                          '${exam.questionCount}Q × ${exam.optionCount} options'
+                          '${exam.setCount > 0 ? " • ${exam.setCount} sets" : ""}',
+                          style: AppTheme.tabular(
+                            Theme.of(context).textTheme.bodySmall,
                           ),
-                          ExamStatusBadge(status: status),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Date: $dateStr  •  Code: ${exam.code}  •  '
-                        '${exam.questionCount}Q × ${exam.optionCount} options'
-                        '${exam.setCount > 0 ? " • ${exam.setCount} sets" : ""}',
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Icon(
-                            isLocked ? Icons.lock_outline : Icons.lock_open,
-                            size: 16,
-                            color: isLocked ? cs.primary : cs.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
+                        ),
+                        const SizedBox(height: AppSpace.sm),
+                        Row(
+                          children: [
+                            Icon(
                               isLocked
-                                  ? 'Layout & question count locked after export. Answer key & marking remain editable.'
-                                  : 'Draft mode: export sheets to print and lock layout.',
-                              style: Theme.of(context).textTheme.bodySmall,
+                                  ? Icons.lock_outline_rounded
+                                  : Icons.lock_open_rounded,
+                              size: 15,
+                              color: isLocked
+                                  ? AppTheme.primary
+                                  : AppTheme.textMuted,
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
+                            const SizedBox(width: AppSpace.xs),
+                            Expanded(
+                              child: Text(
+                                isLocked
+                                    ? 'Sheet layout locked after export. Keys and marking stay editable.'
+                                    : 'Draft mode. Export sheets to lock layout.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpace.sm),
+                        const Divider(height: 1),
+                        const SizedBox(height: AppSpace.sm),
+                        Wrap(
+                          spacing: AppSpace.xs,
+                          runSpacing: AppSpace.xs,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () => showShareExamPackageDialog(
+                                context: context,
+                                ref: ref,
+                                examId: exam.id,
+                              ),
+                              icon: const Icon(Icons.share_outlined, size: 16),
+                              label: const Text('Share exam'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => _openEditSectionsDialog(
+                                context,
+                                ref,
+                                exam,
+                                sectionsAsync.value ?? const [],
+                              ),
+                              icon: const Icon(Icons.tune_rounded, size: 16),
+                              label: const Text('Marking scheme'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: AppSpace.md),
 
-              _DashboardStepTile(
-                icon: Icons.picture_as_pdf_outlined,
-                title: '1. OMR Sheets',
-                subtitle: progress == null
-                    ? 'Preview, generate PDF & spares'
-                    : '${progress.assignedStudents} students • ${progress.spareSheets} spares',
-                badge: isLocked ? 'Exported' : 'Draft',
-                onTap: () => context.push('/exams/$examId/sheets'),
-              ),
-              _DashboardStepTile(
-                icon: Icons.grid_on_outlined,
-                title: '2. Answer Key',
-                subtitle: progress == null
-                    ? 'Tap, paste, or scan filled key sheet'
-                    : '${progress.answerKeyCount} / ${progress.expectedKeyEntries} questions keyed',
-                badge: progress != null &&
-                        progress.answerKeyCount >= progress.expectedKeyEntries
-                    ? 'Ready'
-                    : 'Incomplete',
-                onTap: () => context.push('/exams/$examId/key'),
-              ),
-              _DashboardStepTile(
-                icon: Icons.document_scanner_outlined,
-                title: '3. Scan Papers',
-                subtitle: progress == null
-                    ? 'Continuous camera & gallery scanning'
-                    : '${progress.scannedStudentsCount} / ${progress.assignedStudents} students scanned',
-                badge: 'Open Scanner',
-                highlight: true,
-                onTap: () => context.push('/exams/$examId/scan'),
-              ),
-              _DashboardStepTile(
-                icon: Icons.fact_check_outlined,
-                title: '4. Review Flagged & Incomplete',
-                subtitle: progress == null
-                    ? 'Inspect doubtful marks & missing pages'
-                    : '${progress.flaggedScansCount} flagged • ${progress.incompleteScansCount} missing page 2',
-                badge: progress != null &&
-                        (progress.flaggedScansCount +
-                                progress.incompleteScansCount) >
-                            0
-                    ? '${progress.flaggedScansCount + progress.incompleteScansCount} Need Action'
-                    : 'Clear',
-                isAlert: progress != null &&
-                    (progress.flaggedScansCount +
-                            progress.incompleteScansCount) >
-                        0,
-                onTap: () => context.push('/exams/$examId/review'),
-              ),
-              _DashboardStepTile(
-                icon: Icons.leaderboard_outlined,
-                title: '5. Results & Parent WhatsApp',
-                subtitle: progress == null
-                    ? 'Rankings, analysis, approve & send'
-                    : '${progress.scoredStudentsCount} scored • ${status == ExamStatus.approved ? "Approved" : "Not approved"}',
-                badge: status == ExamStatus.approved ? 'Approved' : 'View',
-                onTap: () => context.push('/exams/$examId/results'),
-              ),
-            ],
-          );
-        },
+                _DashboardStepCard(
+                  stepNumber: '1',
+                  icon: Icons.picture_as_pdf_outlined,
+                  title: 'OMR sheets',
+                  subtitle: progress == null
+                      ? 'Preview, generate PDF and spares'
+                      : '${progress.assignedStudents} students • ${progress.spareSheets} spares',
+                  badgeLabel: isLocked ? 'Exported' : 'Draft',
+                  badgeBg: isLocked ? AppTheme.primarySoft : AppTheme.surfaceMuted,
+                  badgeFg: isLocked ? AppTheme.primary : AppTheme.textSecondary,
+                  onTap: () => context.push('/exams/$examId/sheets'),
+                ),
+                _DashboardStepCard(
+                  stepNumber: '2',
+                  icon: Icons.grid_on_outlined,
+                  title: 'Answer key',
+                  subtitle: progress == null
+                      ? 'Tap, paste, or scan key sheet'
+                      : '${progress.answerKeyCount} / ${progress.expectedKeyEntries} keyed',
+                  badgeLabel: progress != null &&
+                          progress.answerKeyCount >= progress.expectedKeyEntries
+                      ? 'Ready'
+                      : 'Incomplete',
+                  badgeBg: progress != null &&
+                          progress.answerKeyCount >= progress.expectedKeyEntries
+                      ? AppTheme.emeraldSoft
+                      : AppTheme.surfaceMuted,
+                  badgeFg: progress != null &&
+                          progress.answerKeyCount >= progress.expectedKeyEntries
+                      ? AppTheme.emerald
+                      : AppTheme.textSecondary,
+                  onTap: () => context.push('/exams/$examId/key'),
+                ),
+                _DashboardStepCard(
+                  stepNumber: '3',
+                  icon: Icons.document_scanner_outlined,
+                  title: 'Scan papers',
+                  subtitle: progress == null
+                      ? 'Camera & photo batch scanner'
+                      : '${progress.scannedStudentsCount} / ${progress.assignedStudents} scanned',
+                  badgeLabel: 'Open',
+                  badgeBg: AppTheme.primarySoft,
+                  badgeFg: AppTheme.primary,
+                  highlight: true,
+                  onTap: () => context.push('/exams/$examId/scan'),
+                ),
+                _DashboardStepCard(
+                  stepNumber: '4',
+                  icon: Icons.fact_check_outlined,
+                  title: 'Review flagged sheets',
+                  subtitle: progress == null
+                      ? 'Inspect doubtful marks and missing pages'
+                      : '${progress.flaggedScansCount} flagged • ${progress.incompleteScansCount} missing page 2',
+                  badgeLabel: flagTotal > 0 ? '$flagTotal action' : 'Clear',
+                  badgeBg:
+                      flagTotal > 0 ? AppTheme.dangerSoft : AppTheme.surfaceMuted,
+                  badgeFg: flagTotal > 0 ? AppTheme.danger : AppTheme.textSecondary,
+                  onTap: () => context.push('/exams/$examId/review'),
+                ),
+                _DashboardStepCard(
+                  stepNumber: '5',
+                  icon: Icons.leaderboard_outlined,
+                  title: 'Results & parent reports',
+                  subtitle: progress == null
+                      ? 'Rankings, analytics, export & WhatsApp'
+                      : '${progress.scoredStudentsCount} scored • ${status == ExamStatus.approved ? "Approved" : "Pending approval"}',
+                  badgeLabel:
+                      status == ExamStatus.approved ? 'Approved' : 'View',
+                  badgeBg: status == ExamStatus.approved
+                      ? AppTheme.emeraldSoft
+                      : AppTheme.surfaceMuted,
+                  badgeFg: status == ExamStatus.approved
+                      ? AppTheme.emerald
+                      : AppTheme.textSecondary,
+                  onTap: () => context.push('/exams/$examId/results'),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -185,29 +296,15 @@ class ExamDashboardScreen extends ConsumerWidget {
     WidgetRef ref,
     Exam exam,
   ) async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showAppConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Exam?'),
-        content: Text(
-          'Delete "${exam.name}" and all its scans, answers, and results?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      title: 'Delete exam',
+      message:
+          'Delete "${exam.name}" and all its scanned scripts, answers, and results?',
+      confirmLabel: 'Delete',
+      destructive: true,
     );
-    if (confirm == true) {
+    if (confirm) {
       await ref.read(examsControllerProvider.notifier).deleteExam(exam.id);
       if (context.mounted) context.go('/');
     }
@@ -237,105 +334,79 @@ class ExamDashboardScreen extends ConsumerWidget {
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Marking Rules'),
-        content: SizedBox(
-          width: 440,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (exam.status == ExamStatus.approved.dbValue)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Text(
-                      'Note: Saving marking changes cancels current exam approval and recalculates all results.',
-                      style: TextStyle(
-                        color: Theme.of(ctx).colorScheme.error,
-                        fontSize: 12.5,
-                      ),
+      builder: (ctx) => AppDialog(
+        title: 'Edit marking rules',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (exam.status == ExamStatus.approved.dbValue)
+              Container(
+                margin: const EdgeInsets.only(bottom: AppSpace.sm),
+                padding: const EdgeInsets.all(AppSpace.sm),
+                decoration: BoxDecoration(
+                  color: AppTheme.warningSoft,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: const Text(
+                  'Saving marking changes cancels approval and recalculates all results.',
+                  style: TextStyle(color: AppTheme.warning, fontSize: 12.5),
+                ),
+              ),
+            for (var i = 0; i < items.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpace.sm),
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: items[i].name,
+                      decoration: const InputDecoration(labelText: 'Section'),
                     ),
-                  ),
-                for (var i = 0; i < items.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Column(
+                    const SizedBox(height: AppSpace.xs),
+                    Row(
                       children: [
-                        TextField(
-                          controller: items[i].name,
-                          decoration: const InputDecoration(
-                            labelText: 'Section',
-                            isDense: true,
-                            border: OutlineInputBorder(),
+                        Expanded(
+                          child: TextField(
+                            controller: items[i].fromQ,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'From Q'),
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: items[i].fromQ,
-                                keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                  labelText: 'From Q',
-                                  isDense: true,
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: TextField(
-                                controller: items[i].toQ,
-                                keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                  labelText: 'To Q',
-                                  isDense: true,
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: TextField(
-                                controller: items[i].pos,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
-                                decoration: const InputDecoration(
-                                  labelText: '+Marks',
-                                  isDense: true,
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: TextField(
-                                controller: items[i].neg,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
-                                decoration: const InputDecoration(
-                                  labelText: '-Neg',
-                                  isDense: true,
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                            ),
-                          ],
+                        const SizedBox(width: AppSpace.xs),
+                        Expanded(
+                          child: TextField(
+                            controller: items[i].toQ,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'To Q'),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpace.xs),
+                        Expanded(
+                          child: TextField(
+                            controller: items[i].pos,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(labelText: '+Marks'),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpace.xs),
+                        Expanded(
+                          child: TextField(
+                            controller: items[i].neg,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(labelText: '-Neg'),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-              ],
-            ),
-          ),
+                  ],
+                ),
+              ),
+          ],
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Cancel'),
           ),
@@ -355,7 +426,9 @@ class ExamDashboardScreen extends ConsumerWidget {
                     neg == null ||
                     neg < 0) {
                   ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(content: Text('Check section ranges and marks.')),
+                    const SnackBar(
+                      content: Text('Check section ranges and marks'),
+                    ),
                   );
                   return;
                 }
@@ -375,7 +448,7 @@ class ExamDashboardScreen extends ConsumerWidget {
                   );
               if (ctx.mounted) Navigator.of(ctx).pop();
             },
-            child: const Text('Save & Recalculate'),
+            child: const Text('Save & recalculate'),
           ),
         ],
       ),
@@ -383,58 +456,95 @@ class ExamDashboardScreen extends ConsumerWidget {
   }
 }
 
-class _DashboardStepTile extends StatelessWidget {
-  const _DashboardStepTile({
+class _DashboardStepCard extends StatelessWidget {
+  const _DashboardStepCard({
+    required this.stepNumber,
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.badge,
+    required this.badgeLabel,
+    required this.badgeBg,
+    required this.badgeFg,
     required this.onTap,
     this.highlight = false,
-    this.isAlert = false,
   });
 
+  final String stepNumber;
   final IconData icon;
   final String title;
   final String subtitle;
-  final String badge;
+  final String badgeLabel;
+  final Color badgeBg;
+  final Color badgeFg;
   final VoidCallback onTap;
   final bool highlight;
-  final bool isAlert;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      color: highlight ? cs.primaryContainer.withValues(alpha: 0.45) : null,
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        leading: CircleAvatar(
-          backgroundColor: isAlert
-              ? cs.errorContainer
-              : (highlight ? cs.primary : cs.surfaceContainerHighest),
-          child: Icon(
-            icon,
-            color: isAlert
-                ? cs.onErrorContainer
-                : (highlight ? cs.onPrimary : cs.onSurface),
-          ),
-        ),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(subtitle),
-        trailing: Chip(
-          label: Text(
-            badge,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: isAlert ? cs.onErrorContainer : null,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.xs),
+      child: PressableScale(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(AppSpace.md),
+          decoration: BoxDecoration(
+            color: AppTheme.surface,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(
+              color: highlight
+                  ? AppTheme.primary.withValues(alpha: 0.4)
+                  : AppTheme.border,
             ),
           ),
-          backgroundColor: isAlert ? cs.errorContainer : null,
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: highlight ? AppTheme.primarySoft : AppTheme.surfaceMuted,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: Icon(
+                  icon,
+                  size: 18,
+                  color: highlight ? AppTheme.primary : AppTheme.textSecondary,
+                ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$stepNumber. $title',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: AppTheme.tabular(
+                        Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpace.xs),
+              AppStatusTag(
+                label: badgeLabel,
+                foreground: badgeFg,
+                background: badgeBg,
+              ),
+              const SizedBox(width: AppSpace.xs),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: AppTheme.textMuted,
+              ),
+            ],
+          ),
         ),
-        onTap: onTap,
       ),
     );
   }

@@ -528,4 +528,101 @@ class ExamRepository {
   Future<void> deleteExam(int examId) async {
     await (_db.delete(_db.exams)..where((t) => t.id.equals(examId))).go();
   }
+
+  /// Duplicates an existing exam's configuration, marking sections, enrolled
+  /// students, and optional answer keys into a fresh draft exam.
+  Future<int> duplicateExam({
+    required int sourceExamId,
+    String? newName,
+    bool includeAnswerKeys = true,
+  }) async {
+    final source = await getExam(sourceExamId);
+    if (source == null) throw StateError('Source exam not found');
+    final sections = await getSections(sourceExamId);
+    final examStudents = await getExamStudents(sourceExamId);
+    final keys = includeAnswerKeys
+        ? await (_db.select(_db.answerKeys)
+              ..where((t) => t.examId.equals(sourceExamId)))
+            .get()
+        : const <AnswerKey>[];
+
+    return _db.transaction(() async {
+      final existingExams = await _db.select(_db.exams).get();
+      final existingExamCodes =
+          existingExams.map((e) => e.code.toUpperCase()).toSet();
+      final nextCode = CodeCodec.generateUniqueCode6(existingExamCodes);
+      final targetName =
+          (newName != null && newName.trim().isNotEmpty)
+              ? newName.trim()
+              : '${source.name} (Copy)';
+
+      final newExamId = await _db.into(_db.exams).insert(
+            ExamsCompanion.insert(
+              code: nextCode,
+              name: targetName,
+              type: Value(source.type),
+              subject: source.subject,
+              examDate: DateTime.now(),
+              questionCount: source.questionCount,
+              optionCount: source.optionCount,
+              setCount: Value(source.setCount),
+              codeType: Value(source.codeType),
+              includePhoto: Value(source.includePhoto),
+              layoutVersion: Value(source.layoutVersion),
+              status: Value(ExamStatus.draft.dbValue),
+              createdAt: Value(DateTime.now()),
+              updatedAt: Value(DateTime.now()),
+            ),
+          );
+
+      for (final sec in sections) {
+        await _db.into(_db.examSections).insert(
+              ExamSectionsCompanion.insert(
+                examId: newExamId,
+                name: sec.name,
+                fromQ: sec.fromQ,
+                toQ: sec.toQ,
+                marksCorrect: sec.marksCorrect,
+                marksNegative: Value(sec.marksNegative),
+              ),
+            );
+      }
+
+      for (final k in keys) {
+        await _db.into(_db.answerKeys).insert(
+              AnswerKeysCompanion.insert(
+                examId: newExamId,
+                setName: k.setName,
+                question: k.question,
+                correctOptions: k.correctOptions,
+                cancelled: Value(k.cancelled),
+              ),
+            );
+      }
+
+      final usedCodes = <String>{};
+      for (final es in examStudents) {
+        if (es.isSpare && es.studentId == null) continue;
+        final code = CodeCodec.generateUniqueCode6(usedCodes);
+        await _db.into(_db.examStudents).insert(
+              ExamStudentsCompanion.insert(
+                examId: newExamId,
+                studentId: Value(es.studentId),
+                code: code,
+                isSpare: Value(es.isSpare),
+                snapshotPin: Value(es.snapshotPin),
+                snapshotName: Value(es.snapshotName),
+                snapshotYear: Value(es.snapshotYear),
+                snapshotBranch: Value(es.snapshotBranch),
+                snapshotSection: Value(es.snapshotSection),
+                snapshotRoom: Value(es.snapshotRoom),
+                snapshotParentPhone: Value(es.snapshotParentPhone),
+                snapshotConsent: Value(es.snapshotConsent),
+                snapshotPhotoPath: Value(es.snapshotPhotoPath),
+              ),
+            );
+      }
+      return newExamId;
+    });
+  }
 }

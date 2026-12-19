@@ -19,11 +19,12 @@ import '../../../core/database/app_database.dart';
 import '../../../core/layout/sheet_layout.dart';
 import '../../../core/scoring/bubble_classifier.dart';
 import '../../../core/scoring/exam_scorer.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/common_states.dart';
 import '../../../omr/live_capture_tracker.dart'
     show LiveCaptureStabilityTracker, LivePreviewDetection;
-import '../../../omr/template/sheet_template.dart'
-    show Point2D, SheetTemplate;
+import '../../../omr/template/sheet_template.dart' show Point2D, SheetTemplate;
 import '../../exams/presentation/exams_controller.dart';
 import '../../results/presentation/widgets/sheet_answer_overlay_view.dart';
 import '../domain/omr_frame_processor.dart';
@@ -69,6 +70,7 @@ class _CapturedSheetReview {
     required this.fromGallery,
     this.croppedImage,
     this.warpedPngBytes,
+    this.cachedDeepInkPngBytes,
     this.originalPhotoBytes,
     this.useDeepInk = false,
     this.savedScanId,
@@ -80,6 +82,7 @@ class _CapturedSheetReview {
   final SheetTemplate template;
   final ui.Image? croppedImage;
   final Uint8List? warpedPngBytes;
+  final Uint8List? cachedDeepInkPngBytes;
   final Uint8List? originalPhotoBytes;
   final bool useDeepInk;
   final int? savedScanId;
@@ -105,6 +108,7 @@ class _CapturedSheetReview {
 
   _CapturedSheetReview copyWith({
     ui.Image? croppedImage,
+    Uint8List? cachedDeepInkPngBytes,
     bool? useDeepInk,
     int? savedScanId,
     ExamStudent? matchedStudent,
@@ -127,6 +131,8 @@ class _CapturedSheetReview {
       template: template,
       croppedImage: croppedImage ?? this.croppedImage,
       warpedPngBytes: warpedPngBytes,
+      cachedDeepInkPngBytes:
+          cachedDeepInkPngBytes ?? this.cachedDeepInkPngBytes,
       originalPhotoBytes: originalPhotoBytes,
       useDeepInk: useDeepInk ?? this.useDeepInk,
       savedScanId: savedScanId ?? this.savedScanId,
@@ -151,19 +157,22 @@ class _CapturedSheetReview {
   }
 }
 
-class _ScannerScreenState extends ConsumerState<ScannerScreen> {
+class _ScannerScreenState extends ConsumerState<ScannerScreen>
+    with WidgetsBindingObserver {
   CameraController? _cameraController;
   bool _cameraReady = false;
   String? _cameraError;
   bool _torchOn = false;
+  bool _autoCapture = true;
   bool _isProcessingFrame = false;
   bool _isCapturingPhoto = false;
   bool _isProcessingImport = false;
+  bool _isSwitchingMode = false;
   bool _pausedForDialog = false;
   bool _showDebugOverlay = false;
 
   final LiveCaptureStabilityTracker _stability = LiveCaptureStabilityTracker(
-    requiredHoldMs: 600,
+    requiredHoldMs: 500,
   );
   AudioPlayer? _audioPlayer;
 
@@ -173,26 +182,40 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
   String _guidance = 'Point camera at OMR sheet';
   int _sessionScannedCount = 0;
 
-  /// Active full-screen cropped sheet review. While non-null, camera capture
-  /// stays paused until the user explicitly taps the "Next" button.
   _CapturedSheetReview? _activeReview;
   ui.Image? _retiredReviewImage;
 
-  /// Queued gallery photo bytes for batch upload review (1 sheet at a time).
   List<Uint8List> _galleryQueueBytes = const [];
   int _galleryIndex = 0;
 
   bool get _isReviewing => _activeReview != null;
-  bool get _isBusy => _isCapturingPhoto || _isProcessingImport;
+  bool get _isBusy =>
+      _isCapturingPhoto || _isProcessingImport || _isSwitchingMode;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initCameraAndWorker();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _stopLiveStream();
+    } else if (state == AppLifecycleState.resumed &&
+        _cameraReady &&
+        !_isReviewing &&
+        !_isBusy &&
+        !_pausedForDialog) {
+      _startLiveStreamIfReady();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _activeReview?.croppedImage?.dispose();
     _retiredReviewImage?.dispose();
     _cameraController?.dispose();
@@ -213,7 +236,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         setState(() {
           _cameraError = kIsWeb
               ? 'Live camera scanner runs on Android / iOS native builds.'
-              : 'Live camera streaming runs on Android/iOS. Use "Upload Photo" below to scan OMR sheet photos.';
+              : 'Live camera preview runs on mobile. Use Upload Photo below to scan OMR sheet images.';
         });
       }
       return;
@@ -245,7 +268,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
 
       final ctrl = CameraController(
         back,
-        ResolutionPreset.veryHigh,
+        ResolutionPreset.high,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.yuv420,
       );
@@ -310,8 +333,10 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     final isBgra = image.planes.length == 1 && plane.bytesPerPixel == 4;
     final bytesCopy = Uint8List.fromList(plane.bytes);
     final hasYuvPlanes = !isBgra && image.planes.length >= 3;
-    final uBytes = hasYuvPlanes ? Uint8List.fromList(image.planes[1].bytes) : null;
-    final vBytes = hasYuvPlanes ? Uint8List.fromList(image.planes[2].bytes) : null;
+    final uBytes =
+        hasYuvPlanes ? Uint8List.fromList(image.planes[1].bytes) : null;
+    final vBytes =
+        hasYuvPlanes ? Uint8List.fromList(image.planes[2].bytes) : null;
     final sensorOri = _cameraController?.description.sensorOrientation ?? 90;
 
     final input = OmrCameraFrameInput(
@@ -348,11 +373,11 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
 
       setState(() {
         _liveResult = live;
-        _stableProgress = update.stableProgress;
+        _stableProgress = _autoCapture ? update.stableProgress : 0.0;
         _guidance = update.statusMessage;
       });
 
-      if (update.shouldCapture) {
+      if (_autoCapture && update.shouldCapture) {
         await _captureAndScanFullRes(exam);
       }
     } catch (e) {
@@ -382,16 +407,11 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     try {
       if (mounted) {
         setState(() {
-          _guidance = 'Taking full-resolution photo...';
+          _guidance = 'Capturing sheet';
           _stableProgress = 0.0;
         });
       }
       await _stopLiveStream();
-      try {
-        await ctrl.setFocusMode(FocusMode.auto);
-        await Future<void>.delayed(const Duration(milliseconds: 60));
-      } catch (_) {}
-
       final xfile = await ctrl.takePicture();
       final photoBytes = await xfile.readAsBytes();
       _stability.markCaptured(
@@ -400,7 +420,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       );
 
       if (!mounted) return;
-      setState(() => _guidance = 'Cropping & scoring sheet...');
+      setState(() => _guidance = 'Aligning & scoring sheet');
 
       final layout = _layoutForExam(exam);
       final processor = ref.read(scannerControllerProvider.notifier).processor;
@@ -451,9 +471,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         ];
       }
       if (!mounted) return;
-      if (selectedBytes.isEmpty) {
-        return;
-      }
+      if (selectedBytes.isEmpty) return;
 
       _galleryQueueBytes = selectedBytes;
       _galleryIndex = 0;
@@ -461,7 +479,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gallery upload failed: $e')),
+          SnackBar(content: Text('Photo import failed: $e')),
         );
       }
     } finally {
@@ -483,7 +501,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       setState(() {
         _isProcessingImport = true;
         _guidance =
-            'Cropping & scoring photo ${index + 1}/${_galleryQueueBytes.length}...';
+            'Aligning & scoring photo ${index + 1}/${_galleryQueueBytes.length}';
       });
     }
     try {
@@ -554,7 +572,8 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         await controller.processor.encodeGrayToPng(
           res.warpedGrayBytes!,
           width: res.warpedWidth > 0 ? res.warpedWidth : template.warpedWidth,
-          height: res.warpedHeight > 0 ? res.warpedHeight : template.warpedHeight,
+          height:
+              res.warpedHeight > 0 ? res.warpedHeight : template.warpedHeight,
         );
     final useInk = res.lowLight && res.deepInkPngBytes != null;
     final displayBytes = useInk ? res.deepInkPngBytes! : pngBytes;
@@ -612,29 +631,18 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       );
       if (existing != null && mounted) {
         _pausedForDialog = true;
-        final replace = await showDialog<bool>(
+        final replace = await showAppConfirmDialog(
           context: context,
+          title: 'Sheet already scanned',
+          message:
+              '${matchedEs.snapshotName.isEmpty ? matchedEs.code : matchedEs.snapshotName} '
+              '(Page $page) was already scanned. Replace it or preview without saving?',
+          confirmLabel: 'Replace & Save',
+          cancelLabel: 'Keep Old Scan',
           barrierDismissible: false,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Sheet Already Scanned'),
-            content: Text(
-              '${matchedEs!.snapshotName.isEmpty ? matchedEs.code : matchedEs.snapshotName} '
-              '(Page $page) was already scanned. Replace it or preview without overwriting?',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Keep Old Scan'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Replace & Save'),
-              ),
-            ],
-          ),
         );
         _pausedForDialog = false;
-        shouldSave = replace == true;
+        shouldSave = replace;
       }
 
       studentLabel = matchedEs.snapshotName.isNotEmpty
@@ -657,7 +665,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
           setState(() => _sessionScannedCount++);
         }
       } else {
-        studentLabel = '$studentLabel (Preview only)';
+        studentLabel = '$studentLabel (Preview)';
       }
     } else if (matchedEs != null && matchedEs.isSpare) {
       studentLabel = 'Spare (${matchedEs.code}) — Assign';
@@ -674,6 +682,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         template: template,
         croppedImage: croppedImage,
         warpedPngBytes: pngBytes,
+        cachedDeepInkPngBytes: res.deepInkPngBytes,
         originalPhotoBytes: originalPhotoBytes,
         useDeepInk: useInk,
         savedScanId: savedScanId,
@@ -718,20 +727,40 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     }
   }
 
-  Future<void> _toggleEnhanceView() async {
+  Future<void> _setEnhanceMode(bool wantDeepInk) async {
     final review = _activeReview;
-    if (review == null) return;
-    final deepInk = review.frame.deepInkPngBytes;
+    if (review == null || review.useDeepInk == wantDeepInk || _isSwitchingMode) {
+      return;
+    }
     final deepColor = review.warpedPngBytes;
-    if (deepInk == null || deepColor == null) return;
-    final nextInk = !review.useDeepInk;
-    final nextImg = await _decodeUiImage(nextInk ? deepInk : deepColor);
+    if (deepColor == null) return;
+
+    var deepInk = review.cachedDeepInkPngBytes;
+    if (wantDeepInk && deepInk == null) {
+      setState(() => _isSwitchingMode = true);
+      try {
+        deepInk = await ref
+            .read(scannerControllerProvider.notifier)
+            .processor
+            .renderDeepInkPng();
+      } finally {
+        if (mounted) setState(() => _isSwitchingMode = false);
+      }
+      if (!mounted || deepInk == null) return;
+    }
+
+    final targetBytes = wantDeepInk ? deepInk! : deepColor;
+    final nextImg = await _decodeUiImage(targetBytes);
     if (!mounted) {
       nextImg.dispose();
       return;
     }
     _setActiveReview(
-      review.copyWith(croppedImage: nextImg, useDeepInk: nextInk),
+      review.copyWith(
+        croppedImage: nextImg,
+        cachedDeepInkPngBytes: deepInk,
+        useDeepInk: wantDeepInk,
+      ),
     );
   }
 
@@ -746,11 +775,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
 
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.white,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
       builder: (ctx) => _QuickRowFixSheet(
         exam: exam,
         review: review,
@@ -846,11 +871,11 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
           review.frame.codePayload == null) {
         final p = await showDialog<int>(
           context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Select Sheet Page'),
+          builder: (ctx) => AppDialog(
+            title: 'Select sheet page',
             content: const Text('Which page is this uploaded sheet?'),
             actions: [
-              TextButton(
+              OutlinedButton(
                 onPressed: () => Navigator.of(ctx).pop(1),
                 child: const Text('Page 1 (Q1–100)'),
               ),
@@ -879,7 +904,6 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         scanId: saveRes.scanId,
         student: student,
       );
-      // Persist any row edits the user already made before assigning student.
       for (final q in review.frame.questions) {
         final editedOpts = review.answerByQ[q.questionNumber];
         if (editedOpts != null &&
@@ -958,8 +982,8 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     _stability.reset();
 
     if (!mounted) return;
-    final hasMoreGallery =
-        _galleryQueueBytes.isNotEmpty && _galleryIndex + 1 < _galleryQueueBytes.length;
+    final hasMoreGallery = _galleryQueueBytes.isNotEmpty &&
+        _galleryIndex + 1 < _galleryQueueBytes.length;
     if (review?.fromGallery == true && hasMoreGallery) {
       _setActiveReview(null, guidance: 'Skipped sheet');
       _galleryIndex++;
@@ -969,7 +993,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
 
     _galleryQueueBytes = const [];
     _galleryIndex = 0;
-    _setActiveReview(null, guidance: 'Ready — point camera at sheet');
+    _setActiveReview(null, guidance: 'Point camera at OMR sheet');
     await _startLiveStreamIfReady();
   }
 
@@ -979,19 +1003,19 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       _pausedForDialog = true;
       final action = await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Student Not Assigned'),
+        builder: (ctx) => AppDialog(
+          title: 'Student not assigned',
           content: const Text(
-            'This sheet has not been assigned to a student yet. Assign now before moving to the next sheet?',
+            'This sheet has not been linked to a student PIN yet. Assign now before continuing?',
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
               onPressed: () => Navigator.of(ctx).pop('skip'),
-              child: const Text('Skip Without Saving'),
+              child: const Text('Skip without saving'),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop('assign'),
-              child: const Text('Assign Student'),
+              child: const Text('Assign student'),
             ),
           ],
         ),
@@ -1055,7 +1079,8 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     required Set<int> flaggedQuestions,
     required Set<int> multipleQuestions,
     required String setName,
-    required Map<String, Map<int, ({Set<int> opts, bool cancelled})>> keysBySet,
+    required Map<String, Map<int, ({Set<int> opts, bool cancelled})>>
+        keysBySet,
     required List<SectionMarkingSpec> sections,
   }) {
     final rawKey = keysBySet[setName] ??
@@ -1139,12 +1164,30 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
   }
 
   Future<Student?> _pickStudentDialog() async {
+    final db = ref.read(appDatabaseProvider);
     final students =
         await ref.read(studentRepositoryProvider).getAllStudents();
+    final scans = await (db.select(db.scans)
+          ..where((t) => t.examId.equals(widget.examId)))
+        .get();
+    final examStudents = await (db.select(db.examStudents)
+          ..where((t) => t.examId.equals(widget.examId)))
+        .get();
+    final scannedEsIds = scans
+        .map((s) => s.examStudentId)
+        .whereType<int>()
+        .toSet();
+    final scannedStudentIds = {
+      for (final es in examStudents)
+        if (es.studentId != null && scannedEsIds.contains(es.id)) es.studentId!,
+    };
     if (!mounted) return null;
     return showDialog<Student>(
       context: context,
-      builder: (ctx) => _StudentPickerDialog(students: students),
+      builder: (ctx) => _StudentPickerDialog(
+        students: students,
+        scannedStudentIds: scannedStudentIds,
+      ),
     );
   }
 
@@ -1205,7 +1248,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
           return Scaffold(
             appBar: AppBar(title: const Text('Scanner')),
             body: const EmptyStateView(
-              icon: Icons.qr_code_scanner,
+              icon: Icons.document_scanner_outlined,
               title: 'Exam not found',
               subtitle: 'Unable to open scanner.',
             ),
@@ -1217,7 +1260,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
 
         if (review != null) {
           return Scaffold(
-            backgroundColor: Colors.white,
+            backgroundColor: AppTheme.canvas,
             body: _CroppedReviewBody(
               exam: exam,
               review: review,
@@ -1229,9 +1272,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
               onBack: () => Navigator.of(context).maybePop(),
               onToggleDebug: () =>
                   setState(() => _showDebugOverlay = !_showDebugOverlay),
-              onToggleDeepInk: review.frame.deepInkPngBytes != null
-                  ? _toggleEnhanceView
-                  : null,
+              onChangeEnhanceMode: _setEnhanceMode,
               onAssignStudent: () => _assignStudentForReview(exam),
               onSelectSet: (s) => _changeReviewSet(exam, s),
               onTapQuestion: (q) => _openQuickRowFixSheet(exam, q),
@@ -1242,31 +1283,77 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         }
 
         return Scaffold(
-          backgroundColor: Colors.black,
+          backgroundColor: const Color(0xFF0E1117),
           appBar: AppBar(
-            backgroundColor: Colors.black,
+            backgroundColor: const Color(0xFF0E1117),
             foregroundColor: Colors.white,
-            title: Text(exam.name),
+            iconTheme: const IconThemeData(color: Colors.white, size: 20),
+            titleTextStyle: const TextStyle(
+              fontFamily: 'ValanceSans',
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(exam.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(
+                  '${exam.questionCount}Q • $totalScanned scanned',
+                  style: AppTheme.tabular(
+                    const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      color: Color(0xFF9CA3AF),
+                    ),
+                  ),
+                ),
+              ],
+            ),
             actions: [
+              if (_cameraReady)
+                IconButton(
+                  tooltip: _autoCapture ? 'Auto-capture ON' : 'Manual capture',
+                  icon: Icon(
+                    _autoCapture
+                        ? Icons.bolt_rounded
+                        : Icons.touch_app_outlined,
+                    color: _autoCapture
+                        ? const Color(0xFF4ADE80)
+                        : const Color(0xFF9CA3AF),
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _autoCapture = !_autoCapture;
+                      _stableProgress = 0.0;
+                    });
+                  },
+                ),
+              if (_cameraReady)
+                IconButton(
+                  tooltip: 'Flashlight',
+                  icon: Icon(
+                    _torchOn
+                        ? Icons.flashlight_on_rounded
+                        : Icons.flashlight_off_outlined,
+                    color: _torchOn ? Colors.amberAccent : Colors.white70,
+                  ),
+                  onPressed: _toggleTorch,
+                ),
               IconButton(
-                tooltip: 'Debug Overlay',
+                tooltip: 'Diagnostics',
                 icon: Icon(
-                  _showDebugOverlay
-                      ? Icons.bug_report
-                      : Icons.bug_report_outlined,
+                  Icons.analytics_outlined,
+                  color: _showDebugOverlay
+                      ? const Color(0xFF60A5FA)
+                      : Colors.white70,
                 ),
                 onPressed: () =>
                     setState(() => _showDebugOverlay = !_showDebugOverlay),
               ),
-              if (_cameraReady)
-                IconButton(
-                  tooltip: 'Torch',
-                  icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
-                  onPressed: _toggleTorch,
-                ),
               IconButton(
-                tooltip: 'Review Flagged',
-                icon: const Icon(Icons.fact_check_outlined),
+                tooltip: 'Review queue',
+                icon: const Icon(Icons.fact_check_outlined, color: Colors.white70),
                 onPressed: () => context.push('/exams/${exam.id}/review'),
               ),
             ],
@@ -1285,30 +1372,62 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
 
     return Column(
       children: [
+        // Live optical readout bar
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          color:
-              isReadyLive ? Colors.green.shade800 : Colors.blueGrey.shade900,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.md,
+            vertical: AppSpace.xs,
+          ),
+          decoration: BoxDecoration(
+            color: isReadyLive
+                ? const Color(0xFF14532D)
+                : const Color(0xFF161B24),
+            border: const Border(
+              top: BorderSide(color: Color(0xFF252B36)),
+              bottom: BorderSide(color: Color(0xFF252B36)),
+            ),
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                _guidance,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: isReadyLive
+                          ? const Color(0xFF4ADE80)
+                          : const Color(0xFF9CA3AF),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.xs),
+                  Flexible(
+                    child: Text(
+                      _guidance,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w500,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               if (_stableProgress > 0.0 && _stableProgress < 1.0) ...[
                 const SizedBox(height: 6),
-                LinearProgressIndicator(
-                  value: _stableProgress,
-                  minHeight: 4,
-                  backgroundColor: Colors.white24,
-                  color: Colors.greenAccent,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(
+                    value: _stableProgress,
+                    minHeight: 3,
+                    backgroundColor: Colors.white12,
+                    color: const Color(0xFF4ADE80),
+                  ),
                 ),
               ],
             ],
@@ -1341,11 +1460,35 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
               else
                 Center(
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      _cameraError ?? 'Initializing camera...',
-                      style: const TextStyle(color: Colors.white70),
-                      textAlign: TextAlign.center,
+                    padding: const EdgeInsets.all(AppSpace.xl),
+                    child: Container(
+                      padding: const EdgeInsets.all(AppSpace.lg),
+                      constraints: const BoxConstraints(maxWidth: 340),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF161B24),
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        border: Border.all(color: const Color(0xFF28303E)),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.document_scanner_outlined,
+                            size: 32,
+                            color: Color(0xFF9CA3AF),
+                          ),
+                          const SizedBox(height: AppSpace.sm),
+                          Text(
+                            _cameraError ?? 'Initializing camera',
+                            style: const TextStyle(
+                              color: Color(0xFFD1D5DB),
+                              fontSize: 13.5,
+                              height: 1.45,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1356,11 +1499,18 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        CircularProgressIndicator(color: Colors.white),
-                        SizedBox(height: 12),
+                        SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: Colors.white,
+                          ),
+                        ),
+                        SizedBox(height: AppSpace.sm),
                         Text(
-                          'Cropping & grading sheet...',
-                          style: TextStyle(color: Colors.white, fontSize: 15),
+                          'Aligning & grading sheet',
+                          style: TextStyle(color: Colors.white, fontSize: 14),
                         ),
                       ],
                     ),
@@ -1380,61 +1530,135 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
             ],
           ),
         ),
+        // Bottom capture dock
         Container(
-          color: Colors.grey.shade900,
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          decoration: const BoxDecoration(
+            color: Color(0xFF161A22),
+            border: Border(top: BorderSide(color: Color(0xFF262C38))),
+          ),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.md,
+            AppSpace.xs,
+            AppSpace.md,
+            AppSpace.md,
+          ),
           child: SafeArea(
             top: false,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(
                   children: [
-                    Chip(
-                      label: Text('Scanned: $totalScanned'),
-                      avatar: const Icon(Icons.check_circle, size: 18),
-                    ),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Capture or upload a sheet photo',
-                        style: TextStyle(color: Colors.white70),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    GestureDetector(
+                      onTap: () => context.push('/exams/${exam.id}/review'),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E2430),
+                          borderRadius: BorderRadius.circular(AppRadius.xs),
+                          border: Border.all(color: const Color(0xFF313A4A)),
+                        ),
+                        child: Text(
+                          'Scanned: $totalScanned',
+                          style: AppTheme.tabular(
+                            const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
+                    const Spacer(),
+                    if (_cameraReady)
+                      GestureDetector(
+                        onTap: () => setState(() {
+                          _autoCapture = !_autoCapture;
+                          _stableProgress = 0.0;
+                        }),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _autoCapture
+                                ? const Color(0xFF14532D)
+                                : const Color(0xFF1E2430),
+                            borderRadius: BorderRadius.circular(AppRadius.xs),
+                            border: Border.all(
+                              color: _autoCapture
+                                  ? const Color(0xFF22C55E)
+                                  : const Color(0xFF313A4A),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _autoCapture
+                                    ? Icons.bolt_rounded
+                                    : Icons.touch_app_outlined,
+                                size: 14,
+                                color: _autoCapture
+                                    ? const Color(0xFF4ADE80)
+                                    : const Color(0xFF9CA3AF),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _autoCapture ? 'Auto capture ON' : 'Manual capture',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: _autoCapture
+                                      ? const Color(0xFF4ADE80)
+                                      : const Color(0xFFD1D5DB),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: AppSpace.sm),
                 Row(
                   children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1E2430),
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Color(0xFF313A4A)),
+                          minimumSize: const Size.fromHeight(46),
+                        ),
+                        onPressed:
+                            _isBusy ? null : () => _importFromGallery(exam),
+                        icon: const Icon(Icons.photo_library_outlined, size: 18),
+                        label: const Text('Upload Photo'),
+                      ),
+                    ),
                     if (_cameraReady) ...[
+                      const SizedBox(width: AppSpace.sm),
                       Expanded(
                         child: FilledButton.icon(
                           style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(48),
+                            backgroundColor: AppTheme.primary,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size.fromHeight(46),
                           ),
                           onPressed: _isBusy
                               ? null
                               : () => _captureAndScanFullRes(exam),
-                          icon: const Icon(Icons.camera_alt),
+                          icon: const Icon(Icons.camera_alt_outlined, size: 18),
                           label: const Text('Capture'),
                         ),
                       ),
-                      const SizedBox(width: 10),
                     ],
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(48),
-                        ),
-                        onPressed:
-                            _isBusy ? null : () => _importFromGallery(exam),
-                        icon: const Icon(Icons.photo_library_outlined),
-                        label: const Text('Upload Photo'),
-                      ),
-                    ),
                   ],
                 ),
               ],
@@ -1457,7 +1681,7 @@ class _CroppedReviewBody extends StatelessWidget {
     required this.isBusy,
     required this.onBack,
     required this.onToggleDebug,
-    this.onToggleDeepInk,
+    required this.onChangeEnhanceMode,
     required this.onAssignStudent,
     required this.onSelectSet,
     required this.onTapQuestion,
@@ -1474,17 +1698,39 @@ class _CroppedReviewBody extends StatelessWidget {
   final bool isBusy;
   final VoidCallback onBack;
   final VoidCallback onToggleDebug;
-  final VoidCallback? onToggleDeepInk;
+  final ValueChanged<bool> onChangeEnhanceMode;
   final VoidCallback onAssignStudent;
   final void Function(String setLabel) onSelectSet;
   final ValueChanged<int> onTapQuestion;
   final VoidCallback onRetake;
   final VoidCallback onNext;
 
-  static const Color _green = Color(0xFF16A34A);
-  static const Color _red = Color(0xFFDC2626);
-  static const Color _yellow = Color(0xFFEAB308);
-  static const Color _primaryBlue = Color(0xFF1A73E8);
+  static const Color _green = AppTheme.emerald;
+  static const Color _red = AppTheme.danger;
+  static const Color _yellow = AppTheme.warning;
+
+  List<({int q, bool isFlag, bool isWrong})> _issueQuestions() {
+    final items = <({int q, bool isFlag, bool isWrong})>[];
+    for (var q = 1; q <= exam.questionCount; q++) {
+      final isFlag = review.flaggedQuestions.contains(q);
+      final opts = review.answerByQ[q] ?? const <int>[];
+      final key = review.keyByQ[q];
+      var isWrong = false;
+      if (!isFlag &&
+          review.hasAnswerKey &&
+          key != null &&
+          !key.cancelled &&
+          opts.isNotEmpty) {
+        if (opts.length != 1 || !key.opts.contains(opts.first)) {
+          isWrong = true;
+        }
+      }
+      if (isFlag || isWrong) {
+        items.add((q: q, isFlag: isFlag, isWrong: isWrong));
+      }
+    }
+    return items;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1503,7 +1749,12 @@ class _CroppedReviewBody extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpace.md,
+                AppSpace.sm,
+                AppSpace.xs,
+                AppSpace.xs,
+              ),
               child: Row(
                 children: [
                   Expanded(
@@ -1512,27 +1763,24 @@ class _CroppedReviewBody extends StatelessWidget {
                       children: [
                         Text(
                           sheetTitle,
-                          style: const TextStyle(
-                            color: Color(0xFF111827),
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
+                          style: AppTheme.tabular(
+                            Theme.of(context).textTheme.headlineSmall,
                           ),
                         ),
                         const SizedBox(height: 2),
                         const Text(
-                          'Could not align OMR sheet — please retake clearly',
+                          'Alignment failed — capture whole border clearly',
                           style: TextStyle(
-                            color: Color(0xFFDC2626),
-                            fontSize: 13.5,
+                            color: AppTheme.danger,
+                            fontSize: 13,
                           ),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Debug Details',
-                    icon: const Icon(Icons.bug_report_outlined,
-                        color: Color(0xFF475569)),
+                    tooltip: 'Diagnostics',
+                    icon: const Icon(Icons.analytics_outlined),
                     onPressed: onToggleDebug,
                   ),
                 ],
@@ -1540,32 +1788,33 @@ class _CroppedReviewBody extends StatelessWidget {
             ),
             Expanded(
               child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 12),
+                margin: const EdgeInsets.all(AppSpace.sm),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFFECACA)),
+                  color: AppTheme.dangerSoft,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  border: Border.all(
+                    color: AppTheme.danger.withValues(alpha: 0.25),
+                  ),
                 ),
                 child: Center(
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(AppSpace.xl),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.warning_amber_rounded,
-                            size: 64, color: Color(0xFFDC2626)),
-                        const SizedBox(height: 12),
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          size: 48,
+                          color: AppTheme.danger,
+                        ),
+                        const SizedBox(height: AppSpace.sm),
                         Text(
-                          review.rejectMessage ?? 'Alignment check failed',
+                          review.rejectMessage ?? 'Sheet border not detected',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Color(0xFF111827),
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: Theme.of(context).textTheme.titleMedium,
                         ),
                         if (showDebugOverlay) ...[
-                          const SizedBox(height: 16),
+                          const SizedBox(height: AppSpace.md),
                           _DebugInfoCard(result: review.frame),
                         ],
                       ],
@@ -1575,25 +1824,16 @@ class _CroppedReviewBody extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-              child: SizedBox(
-                height: 50,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _primaryBlue,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: isBusy ? null : onRetake,
-                  child: Text(
-                    hasNextGallery ? 'Skip / Next  ->' : 'Retake Photo',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpace.md,
+                AppSpace.xs,
+                AppSpace.md,
+                AppSpace.md,
+              ),
+              child: FilledButton(
+                onPressed: isBusy ? null : onRetake,
+                child: Text(
+                  hasNextGallery ? 'Skip / Next  ->' : 'Retake Photo',
                 ),
               ),
             ),
@@ -1602,116 +1842,150 @@ class _CroppedReviewBody extends StatelessWidget {
       );
     }
 
+    final issues = _issueQuestions();
     final subtitleText = review.flaggedCount > 0
-        ? 'Pinch to zoom · tap a yellow row to fix it'
+        ? 'Pinch to zoom · tap a yellow row or jump chip below'
         : 'Pinch to zoom · tap any row to edit';
 
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Clean White Top Header matching user style ("Sheet 1 of 1" + subtitle)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 8, 8),
-            child: Row(
+          // Clean top header
+          Container(
+            color: AppTheme.surface,
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.md,
+              AppSpace.sm,
+              AppSpace.xs,
+              AppSpace.xs,
+            ),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        sheetTitle,
-                        style: const TextStyle(
-                          color: Color(0xFF111827),
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitleText,
-                        style: const TextStyle(
-                          color: Color(0xFF64748B),
-                          fontSize: 13.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (exam.setCount > 0)
-                  PopupMenuButton<String>(
-                    onSelected: onSelectSet,
-                    itemBuilder: (_) => SheetLayout.setLabels
-                        .take(exam.setCount)
-                        .map(
-                          (s) => PopupMenuItem(value: s, child: Text('Set $s')),
-                        )
-                        .toList(),
-                    child: Container(
-                      margin: const EdgeInsets.only(top: 4, right: 4),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFFBFDBFE)),
-                      ),
-                      child: Text(
-                        'Set ${review.setName}',
-                        style: const TextStyle(
-                          color: Color(0xFF1D4ED8),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            sheetTitle,
+                            style: AppTheme.tabular(
+                              Theme.of(context).textTheme.headlineSmall,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitleText,
+                            style: Theme.of(context).textTheme.bodySmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                if (onToggleDeepInk != null)
-                  IconButton(
-                    tooltip: review.useDeepInk
-                        ? 'Switch to Deep Color'
-                        : 'Switch to Deep Ink (Low Vision)',
-                    icon: Icon(
-                      review.useDeepInk
-                          ? Icons.contrast
-                          : Icons.contrast_outlined,
-                      color: review.useDeepInk
-                          ? _primaryBlue
-                          : const Color(0xFF475569),
+                    if (exam.setCount > 0)
+                      AppActionMenu<String>(
+                        tooltip: 'Paper set',
+                        onSelected: onSelectSet,
+                        entries: SheetLayout.setLabels
+                            .take(exam.setCount)
+                            .map(
+                              (s) => AppMenuEntry(
+                                value: s,
+                                label: 'Set $s',
+                                icon: review.setName == s
+                                    ? Icons.check_circle_outline_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                              ),
+                            )
+                            .toList(),
+                        child: Container(
+                          margin: const EdgeInsets.only(right: AppSpace.xxs),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpace.xs,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primarySoft,
+                            borderRadius: BorderRadius.circular(AppRadius.xs),
+                            border: Border.all(
+                              color: AppTheme.primary.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Set ${review.setName}',
+                                style: const TextStyle(
+                                  color: AppTheme.primary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 15,
+                                color: AppTheme.primary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    IconButton(
+                      tooltip:
+                          review.savedScanId != null ? 'Undo & retake' : 'Retake',
+                      icon: const Icon(Icons.refresh_rounded),
+                      onPressed: isBusy ? null : onRetake,
                     ),
-                    onPressed: isBusy ? null : onToggleDeepInk,
-                  ),
-                IconButton(
-                  tooltip: review.savedScanId != null
-                      ? 'Undo / Retake'
-                      : 'Retake',
-                  icon: const Icon(Icons.refresh, color: Color(0xFF475569)),
-                  onPressed: isBusy ? null : onRetake,
+                    IconButton(
+                      tooltip: 'Diagnostics',
+                      icon: Icon(
+                        Icons.analytics_outlined,
+                        color: showDebugOverlay
+                            ? AppTheme.primary
+                            : AppTheme.textSecondary,
+                      ),
+                      onPressed: onToggleDebug,
+                    ),
+                  ],
                 ),
-                IconButton(
-                  tooltip: 'Debug Info',
-                  icon: Icon(
-                    showDebugOverlay
-                        ? Icons.bug_report
-                        : Icons.bug_report_outlined,
-                    color: const Color(0xFF475569),
-                  ),
-                  onPressed: onToggleDebug,
+                const SizedBox(height: AppSpace.xs),
+                Row(
+                  children: [
+                    AppSegmentSwitch<bool>(
+                      selected: review.useDeepInk,
+                      options: const [
+                        (value: false, label: 'Deep Color'),
+                        (value: true, label: 'Deep Ink'),
+                      ],
+                      onChanged: isBusy ? (_) {} : onChangeEnhanceMode,
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${review.frame.processingMs}ms',
+                      style: AppTheme.tabular(
+                        Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
+          const Divider(height: 1),
 
-          // Main clean cropped warped sheet filling the center viewport
+          // Cropped warped sheet canvas
           Expanded(
             child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 10),
+              margin: const EdgeInsets.all(AppSpace.xs),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                border: Border.all(color: AppTheme.border),
               ),
               clipBehavior: Clip.antiAlias,
               child: Stack(
@@ -1733,16 +2007,23 @@ class _CroppedReviewBody extends StatelessWidget {
                   ),
                   if (showDebugOverlay)
                     Positioned(
-                      left: 10,
-                      top: 10,
-                      right: 10,
+                      left: AppSpace.xs,
+                      top: AppSpace.xs,
+                      right: AppSpace.xs,
                       child: _DebugInfoCard(result: review.frame),
                     ),
                   if (isBusy)
                     Container(
                       color: Colors.white70,
                       child: const Center(
-                        child: CircularProgressIndicator(),
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: AppTheme.primary,
+                          ),
+                        ),
                       ),
                     ),
                 ],
@@ -1750,10 +2031,64 @@ class _CroppedReviewBody extends StatelessWidget {
             ),
           ),
 
-          // Clean White Footer: Score headline + 3-color legend + vivid blue Next ->
+          // Quick interactive jump bar for flagged & wrong questions
+          if (issues.isNotEmpty)
+            Container(
+              height: 38,
+              color: AppTheme.surface,
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
+                itemCount: issues.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (_, idx) {
+                  final item = issues[idx];
+                  final fg = item.isFlag ? AppTheme.warning : AppTheme.danger;
+                  final bg =
+                      item.isFlag ? AppTheme.warningSoft : AppTheme.dangerSoft;
+                  return InkWell(
+                    onTap: () => onTapQuestion(item.q),
+                    borderRadius: BorderRadius.circular(AppRadius.xs),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: bg,
+                        borderRadius: BorderRadius.circular(AppRadius.xs),
+                        border: Border.all(color: fg.withValues(alpha: 0.25)),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        'Q${item.q}',
+                        style: AppTheme.tabular(
+                          TextStyle(
+                            color: fg,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+
+          // Structured review footer
           Container(
-            color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            decoration: const BoxDecoration(
+              color: AppTheme.surface,
+              border: Border(top: BorderSide(color: AppTheme.border)),
+            ),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.md,
+              AppSpace.sm,
+              AppSpace.md,
+              AppSpace.sm,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -1766,29 +2101,28 @@ class _CroppedReviewBody extends StatelessWidget {
                         review.hasAnswerKey
                             ? '${review.correctCount} / ${exam.questionCount} correct'
                             : '${review.correctCount} / ${exam.questionCount} marked',
-                        style: const TextStyle(
-                          color: Color(0xFF111827),
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.3,
+                        style: AppTheme.tabular(
+                          Theme.of(context).textTheme.headlineSmall,
                         ),
                       ),
                     ),
                     InkWell(
                       onTap: onAssignStudent,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
+                          horizontal: AppSpace.sm,
+                          vertical: 6,
+                        ),
                         decoration: BoxDecoration(
                           color: review.savedScanId != null
-                              ? const Color(0xFFF1F5F9)
-                              : const Color(0xFFFEF3C7),
-                          borderRadius: BorderRadius.circular(16),
+                              ? AppTheme.surfaceMuted
+                              : AppTheme.warningSoft,
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
                           border: Border.all(
                             color: review.savedScanId != null
-                                ? const Color(0xFFCBD5E1)
-                                : const Color(0xFFF59E0B),
+                                ? AppTheme.border
+                                : AppTheme.warning.withValues(alpha: 0.35),
                           ),
                         ),
                         child: Row(
@@ -1796,26 +2130,28 @@ class _CroppedReviewBody extends StatelessWidget {
                           children: [
                             Icon(
                               review.savedScanId != null
-                                  ? Icons.person_outline
-                                  : Icons.person_add_alt_1,
-                              size: 14,
+                                  ? Icons.person_outline_rounded
+                                  : Icons.person_add_outlined,
+                              size: 15,
                               color: review.savedScanId != null
-                                  ? const Color(0xFF334155)
-                                  : const Color(0xFFB45309),
+                                  ? AppTheme.textSecondary
+                                  : AppTheme.warning,
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 6),
                             ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 150),
+                              constraints: const BoxConstraints(maxWidth: 155),
                               child: Text(
                                 review.studentLabel,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: review.savedScanId != null
-                                      ? const Color(0xFF334155)
-                                      : const Color(0xFF92400E),
+                                style: AppTheme.tabular(
+                                  TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: review.savedScanId != null
+                                        ? AppTheme.textPrimary
+                                        : AppTheme.warning,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1825,9 +2161,9 @@ class _CroppedReviewBody extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpace.xs),
                 Wrap(
-                  spacing: 16,
+                  spacing: AppSpace.md,
                   runSpacing: 4,
                   children: [
                     _LegendItem(
@@ -1847,25 +2183,16 @@ class _CroppedReviewBody extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpace.sm),
                 SizedBox(
-                  height: 50,
+                  height: 46,
                   child: FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: _primaryBlue,
+                      backgroundColor: AppTheme.primary,
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
                     ),
                     onPressed: isBusy ? null : onNext,
-                    child: Text(
-                      nextButtonText,
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                    child: Text(nextButtonText),
                   ),
                 ),
               ],
@@ -1888,17 +2215,19 @@ class _LegendItem extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 12,
-          height: 12,
+          width: 10,
+          height: 10,
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 6),
         Text(
           label,
-          style: const TextStyle(
-            color: Color(0xFF334155),
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
+          style: AppTheme.tabular(
+            const TextStyle(
+              color: AppTheme.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],
@@ -1931,7 +2260,12 @@ class _QuickRowFixSheet extends StatelessWidget {
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.md,
+          0,
+          AppSpace.md,
+          AppSpace.md,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1940,61 +2274,46 @@ class _QuickRowFixSheet extends StatelessWidget {
               children: [
                 Expanded(
                   child: Wrap(
-                    spacing: 8,
+                    spacing: AppSpace.xs,
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         'Question $qNum',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF111827),
+                        style: AppTheme.tabular(
+                          Theme.of(context).textTheme.titleLarge,
                         ),
                       ),
                       if (wasFlagged)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFEF3C7),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Text(
-                            'Check',
-                            style: TextStyle(
-                              color: Color(0xFF92400E),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+                        const AppStatusTag(
+                          label: 'Check',
+                          foreground: AppTheme.warning,
+                          background: AppTheme.warningSoft,
                         ),
                     ],
                   ),
                 ),
                 if (key != null) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppSpace.xs),
                   Text(
                     key.cancelled
                         ? 'Key: Cancelled'
                         : 'Key: ${key.opts.map((i) => SheetLayout.optionLabels[i]).join(',')}',
-                    style: const TextStyle(
-                      color: Color(0xFF64748B),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                   ),
                 ],
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpace.sm),
             if (review.croppedImage != null)
               Container(
                 height: 76,
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  border: Border.all(color: AppTheme.border),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: CustomPaint(
@@ -2007,10 +2326,10 @@ class _QuickRowFixSheet extends StatelessWidget {
                   ),
                 ),
               ),
-            const SizedBox(height: 14),
+            const SizedBox(height: AppSpace.md),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: AppSpace.xs,
+              runSpacing: AppSpace.xs,
               alignment: WrapAlignment.center,
               children: [
                 for (var i = 0; i < labels.length; i++)
@@ -2060,18 +2379,12 @@ class _QuickOptionButton extends StatelessWidget {
     if (selected) {
       return FilledButton(
         onPressed: onPressed,
-        child: Text(
-          label,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-        ),
+        child: Text(label),
       );
     }
     return OutlinedButton(
       onPressed: onPressed,
-      child: Text(
-        label,
-        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-      ),
+      child: Text(label),
     );
   }
 }
@@ -2118,15 +2431,13 @@ class _ZoomedRowPainter extends CustomPainter {
       final sx = image.width / template.canonicalWidth;
       final sy = image.height / template.canonicalHeight;
 
-      cropLeft =
-          ((tq.labelLeftX - 8.0) * sx).clamp(0.0, image.width - 10.0);
+      cropLeft = ((tq.labelLeftX - 8.0) * sx).clamp(0.0, image.width - 10.0);
       cropRight = ((tq.centers.last.x + tq.radius + 10.0) * sx)
           .clamp(cropLeft + 10, image.width.toDouble());
       final cy = tq.centers.first.y * sy;
       final padY = tq.radius * sy * 1.9;
       cropTop = (cy - padY).clamp(0.0, image.height - 10.0);
-      cropBottom =
-          (cy + padY).clamp(cropTop + 10, image.height.toDouble());
+      cropBottom = (cy + padY).clamp(cropTop + 10, image.height.toDouble());
     }
 
     final src = Rect.fromLTRB(cropLeft, cropTop, cropRight, cropBottom);
@@ -2180,37 +2491,38 @@ class _PageOutlinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final guidePaint = Paint()
-      ..color = (isReady ? Colors.greenAccent : Colors.white38)
+    final bracketPaint = Paint()
+      ..color = isReady ? const Color(0xFF4ADE80) : Colors.white54
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
 
-    final marginX = size.width * 0.08;
-    final marginY = size.height * 0.06;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTRB(
-          marginX,
-          marginY,
-          size.width - marginX,
-          size.height - marginY,
-        ),
-        const Radius.circular(12),
-      ),
-      guidePaint,
-    );
+    final l = size.width * 0.08;
+    final t = size.height * 0.06;
+    final r = size.width - l;
+    final b = size.height - t;
+    const arm = 24.0;
+
+    // Clean optical corner L-brackets instead of a heavy full rectangle
+    canvas.drawLine(Offset(l, t), Offset(l + arm, t), bracketPaint);
+    canvas.drawLine(Offset(l, t), Offset(l, t + arm), bracketPaint);
+    canvas.drawLine(Offset(r, t), Offset(r - arm, t), bracketPaint);
+    canvas.drawLine(Offset(r, t), Offset(r, t + arm), bracketPaint);
+    canvas.drawLine(Offset(l, b), Offset(l + arm, b), bracketPaint);
+    canvas.drawLine(Offset(l, b), Offset(l, b - arm), bracketPaint);
+    canvas.drawLine(Offset(r, b), Offset(r - arm, b), bracketPaint);
+    canvas.drawLine(Offset(r, b), Offset(r, b - arm), bracketPaint);
 
     if (quadNormalized.length == 4) {
-      final strokeColor = isReady
-          ? (progress > 0 ? Colors.greenAccent : Colors.lightGreenAccent)
-          : Colors.amberAccent;
+      final strokeColor =
+          isReady ? const Color(0xFF4ADE80) : const Color(0xFFFBBF24);
       final fillPaint = Paint()
-        ..color = strokeColor.withValues(alpha: 0.12)
+        ..color = strokeColor.withValues(alpha: 0.10)
         ..style = PaintingStyle.fill;
       final outlinePaint = Paint()
         ..color = strokeColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0;
+        ..strokeWidth = 2.4;
 
       final path = Path();
       for (var i = 0; i < 4; i++) {
@@ -2233,7 +2545,35 @@ class _PageOutlinePainter extends CustomPainter {
           quadNormalized[i].x * size.width,
           quadNormalized[i].y * size.height,
         );
-        canvas.drawCircle(pt, 6.0, Paint()..color = strokeColor);
+        canvas.drawCircle(pt, 4.5, Paint()..color = strokeColor);
+      }
+
+      if (isReady && progress > 0.01) {
+        var cx = 0.0;
+        var cy = 0.0;
+        for (final pt in quadNormalized) {
+          cx += pt.x * size.width;
+          cy += pt.y * size.height;
+        }
+        final center = Offset(cx * 0.25, cy * 0.25);
+        canvas.drawCircle(
+          center,
+          22,
+          Paint()
+            ..color = Colors.black45
+            ..style = PaintingStyle.fill,
+        );
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: 18),
+          -math.pi / 2,
+          progress.clamp(0.0, 1.0) * 2 * math.pi,
+          false,
+          Paint()
+            ..color = const Color(0xFF4ADE80)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.2
+            ..strokeCap = StrokeCap.round,
+        );
       }
     }
   }
@@ -2253,47 +2593,37 @@ class _DebugInfoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(AppSpace.sm),
       decoration: BoxDecoration(
-        color: Colors.black87,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.white24),
+        color: const Color(0xEB111827),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(color: Colors.white12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (live != null)
             Text(
-              'Live Y-plane: ${live!.pageFound ? "Found" : "Searching"} | '
-              'Area: ${(live!.areaRatio * 100).toStringAsFixed(1)}% | '
-              'Sharp: ${live!.sharpnessVariance.toStringAsFixed(1)} | '
+              'Live: ${live!.pageFound ? "Locked" : "Searching"} | '
+              'Area ${(live!.areaRatio * 100).toStringAsFixed(0)}% | '
+              'Sharp ${live!.sharpnessVariance.toStringAsFixed(0)} | '
               '${live!.elapsedMs}ms',
-              style: const TextStyle(color: Colors.cyanAccent, fontSize: 11.5),
+              style: AppTheme.tabular(
+                const TextStyle(color: Color(0xFF93C5FD), fontSize: 11.5),
+              ),
             ),
           if (result != null) ...[
             Text(
-              'Full Scan (${result!.status.name}): '
-              'Area ${(result!.sheetAreaRatio * 100).toStringAsFixed(1)}% | '
-              'Bubble ${result!.sourceBubblePx.toStringAsFixed(1)}px | '
-              'LineErr ${result!.maxRuleLineOffsetPx.toStringAsFixed(2)}px | '
-              'Blur ${result!.blurVariance.toStringAsFixed(1)} | '
+              'Scan (${result!.status.name}): '
+              'Area ${(result!.sheetAreaRatio * 100).toStringAsFixed(0)}% | '
+              'Rot ${result!.rotDeg}° | '
+              'Blur ${result!.blurVariance.toStringAsFixed(0)} | '
               'Quality ${(result!.sheetQuality * 100).toStringAsFixed(0)}% | '
               '${result!.processingMs}ms',
-              style: const TextStyle(
-                color: Colors.lightGreenAccent,
-                fontSize: 11.5,
+              style: AppTheme.tabular(
+                const TextStyle(color: Color(0xFF86EFAC), fontSize: 11.5),
               ),
             ),
-            if (result!.codePayload != null)
-              Text(
-                'Code: ${result!.codePayload!.encode()}',
-                style: const TextStyle(color: Colors.white, fontSize: 11.5),
-              ),
-            if (result!.questions.isNotEmpty)
-              Text(
-                'Q1-Q5: ${result!.questions.take(5).map((q) => "Q${q.questionNumber}:${q.detectedOptions.map((o) => SheetLayout.optionLabels[o]).join('+')}(${q.omrStatus.name})").join('  ')}',
-                style: const TextStyle(color: Colors.white70, fontSize: 11),
-              ),
           ],
         ],
       ),
@@ -2302,8 +2632,12 @@ class _DebugInfoCard extends StatelessWidget {
 }
 
 class _StudentPickerDialog extends StatefulWidget {
-  const _StudentPickerDialog({required this.students});
+  const _StudentPickerDialog({
+    required this.students,
+    this.scannedStudentIds = const {},
+  });
   final List<Student> students;
+  final Set<int> scannedStudentIds;
 
   @override
   State<_StudentPickerDialog> createState() => _StudentPickerDialogState();
@@ -2319,36 +2653,67 @@ class _StudentPickerDialogState extends State<_StudentPickerDialog> {
       final q = _query.toLowerCase();
       return s.pin.toLowerCase().contains(q) ||
           s.name.toLowerCase().contains(q);
-    }).toList();
+    }).toList()
+      ..sort((a, b) {
+        final sa = widget.scannedStudentIds.contains(a.id) ? 1 : 0;
+        final sb = widget.scannedStudentIds.contains(b.id) ? 1 : 0;
+        if (sa != sb) return sa.compareTo(sb);
+        return a.pin.compareTo(b.pin);
+      });
 
-    return AlertDialog(
-      title: const Text('Assign Sheet to Student'),
+    return AppDialog(
+      title: 'Assign sheet to student',
+      maxWidth: 420,
       content: SizedBox(
-        width: 400,
-        height: 400,
+        height: 360,
         child: Column(
           children: [
             TextField(
+              autofocus: false,
               decoration: const InputDecoration(
                 hintText: 'Search PIN or name',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
-                isDense: true,
+                prefixIcon: Icon(Icons.search_rounded, size: 18),
               ),
               onChanged: (v) => setState(() => _query = v.trim()),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpace.sm),
             Expanded(
               child: filtered.isEmpty
-                  ? const Center(child: Text('No matching students'))
-                  : ListView.builder(
+                  ? Center(
+                      child: Text(
+                        'No matching students',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    )
+                  : ListView.separated(
                       itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (_, i) {
                         final st = filtered[i];
+                        final alreadyScanned =
+                            widget.scannedStudentIds.contains(st.id);
                         return ListTile(
-                          title: Text('${st.pin} • ${st.name}'),
+                          dense: true,
+                          title: Text(
+                            '${st.pin} • ${st.name}',
+                            style: AppTheme.tabular(
+                              const TextStyle(
+                                fontWeight: FontWeight.w500,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                          ),
                           subtitle: Text(
-                              'Y${st.year} ${st.branch} ${st.classSection}'),
+                            'Y${st.year} ${st.branch} ${st.classSection}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          trailing: alreadyScanned
+                              ? const AppStatusTag(
+                                  label: 'Scanned',
+                                  foreground: AppTheme.emerald,
+                                  background: AppTheme.emeraldSoft,
+                                )
+                              : null,
                           onTap: () => Navigator.of(context).pop(st),
                         );
                       },
@@ -2358,7 +2723,7 @@ class _StudentPickerDialogState extends State<_StudentPickerDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        OutlinedButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),

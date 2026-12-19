@@ -5,28 +5,17 @@ import 'package:intl/intl.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
-import '../../../core/layout/sheet_layout.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/money_marks.dart';
+import '../../../core/widgets/app_controls.dart';
+import '../../../core/widgets/common_states.dart';
+import '../../../core/widgets/smooth_ui.dart';
 import '../../students/presentation/students_controller.dart';
 import '../data/exam_repository.dart';
 import 'exams_controller.dart';
 
-class _EditableSection {
-  _EditableSection({
-    required this.name,
-    required this.fromQ,
-    required this.toQ,
-    required this.marksCorrectStr,
-    required this.marksNegativeStr,
-  });
-
-  String name;
-  int fromQ;
-  int toQ;
-  String marksCorrectStr;
-  String marksNegativeStr;
-}
-
+/// Focused EAMCET exam creator (`160 questions × 4 options A–D`) with direct
+/// student selection and single-tap sheet creation.
 class CreateExamScreen extends ConsumerStatefulWidget {
   const CreateExamScreen({super.key});
 
@@ -35,22 +24,23 @@ class CreateExamScreen extends ConsumerStatefulWidget {
 }
 
 class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
-  int _step = 0;
-  final _nameCtrl = TextEditingController();
-  final _subjectCtrl = TextEditingController();
-  final _roomCtrl = TextEditingController();
-  String _examType = 'EAPCET';
-  DateTime _examDate = DateTime.now();
+  static const int _eamcetQuestions = 160;
+  static const int _eamcetOptions = 4;
+  static const String _eamcetType = 'EAMCET';
+  static const _subjectSuggestions = ['MPC', 'BiPC', 'Mathematics', 'Physics', 'Chemistry'];
 
-  int _questionCount = 160;
-  int _optionCount = 4;
-  int _setCount = 0; // 0 = None, 2..4 = A..D
+  final _nameCtrl = TextEditingController();
+  final _subjectCtrl = TextEditingController(text: 'MPC');
+  final _posMarksCtrl = TextEditingController(text: '1');
+  final _negMarksCtrl = TextEditingController(text: '0');
+  final _roomCtrl = TextEditingController();
+  final _studentSearchCtrl = TextEditingController();
+
+  DateTime _examDate = DateTime.now();
+  int _setCount = 0; // 0 = None, 2 = A-B, 3 = A-C, 4 = A-D
   SheetCodeType _codeType = SheetCodeType.qr;
   bool _includePhoto = false;
 
-  late List<_EditableSection> _sections;
-
-  final _studentSearchCtrl = TextEditingController();
   String _studentSearch = '';
   String? _filterYear;
   String? _filterBranch;
@@ -59,204 +49,31 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
   bool _initializedStudents = false;
   bool _submitting = false;
 
-  static const _questionPresets = <({
-    String label,
-    int questions,
-    int options,
-    String? examType,
-    String posMarks,
-    String negMarks,
-  })>[
-    (
-      label: 'EAPCET (160)',
-      questions: 160,
-      options: 4,
-      examType: 'EAPCET',
-      posMarks: '1',
-      negMarks: '0',
-    ),
-    (
-      label: 'JEE Main (75)',
-      questions: 75,
-      options: 4,
-      examType: 'JEE Main',
-      posMarks: '4',
-      negMarks: '1',
-    ),
-    (
-      label: 'JEE Advanced (54)',
-      questions: 54,
-      options: 4,
-      examType: 'JEE Advanced',
-      posMarks: '4',
-      negMarks: '1',
-    ),
-    (
-      label: 'NEET (180)',
-      questions: 180,
-      options: 4,
-      examType: 'NEET',
-      posMarks: '4',
-      negMarks: '1',
-    ),
-    (
-      label: '50 Q',
-      questions: 50,
-      options: 4,
-      examType: null,
-      posMarks: '1',
-      negMarks: '0',
-    ),
-    (
-      label: '60 Q',
-      questions: 60,
-      options: 4,
-      examType: null,
-      posMarks: '1',
-      negMarks: '0',
-    ),
-    (
-      label: '90 Q',
-      questions: 90,
-      options: 4,
-      examType: null,
-      posMarks: '1',
-      negMarks: '0',
-    ),
-    (
-      label: '100 Q',
-      questions: 100,
-      options: 4,
-      examType: null,
-      posMarks: '1',
-      negMarks: '0',
-    ),
-    (
-      label: '120 Q',
-      questions: 120,
-      options: 4,
-      examType: null,
-      posMarks: '1',
-      negMarks: '0',
-    ),
-    (
-      label: '150 Q',
-      questions: 150,
-      options: 4,
-      examType: null,
-      posMarks: '1',
-      negMarks: '0',
-    ),
-    (
-      label: '200 Q',
-      questions: 200,
-      options: 4,
-      examType: null,
-      posMarks: '1',
-      negMarks: '0',
-    ),
-  ];
-
-  static const _examTypes = [
-    'Internal',
-    'Mid-Term',
-    'Unit Test',
-    'Model Exam',
-    'EAPCET',
-    'JEE Main',
-    'JEE Advanced',
-    'NEET',
-    'Lab / Quiz',
-    'Final',
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _sections = [
-      _EditableSection(
-        name: 'Section A',
-        fromQ: 1,
-        toQ: _questionCount,
-        marksCorrectStr: '1',
-        marksNegativeStr: '0',
-      ),
-    ];
-  }
-
   @override
   void dispose() {
     _nameCtrl.dispose();
     _subjectCtrl.dispose();
+    _posMarksCtrl.dispose();
+    _negMarksCtrl.dispose();
     _roomCtrl.dispose();
     _studentSearchCtrl.dispose();
     super.dispose();
   }
 
-  void _syncSingleSectionEnd() {
-    if (_sections.length == 1) {
-      _sections.first.toQ = _questionCount;
-    }
-  }
-
-  List<ExamSectionInput>? _validateSections() {
-    if (_sections.isEmpty) return null;
-    final parsed = <ExamSectionInput>[];
-    final sorted = List<_EditableSection>.from(_sections)
-      ..sort((a, b) => a.fromQ.compareTo(b.fromQ));
-
-    var expectedStart = 1;
-    for (final s in sorted) {
-      if (s.fromQ != expectedStart || s.toQ < s.fromQ) {
-        return null;
-      }
-      final pos = MarksUtils.parseToHundredths(s.marksCorrectStr);
-      final neg = MarksUtils.parseToHundredths(s.marksNegativeStr);
-      if (pos == null || pos <= 0 || neg == null || neg < 0) {
-        return null;
-      }
-      parsed.add(
-        ExamSectionInput(
-          name: s.name.trim().isEmpty ? 'Section' : s.name.trim(),
-          fromQ: s.fromQ,
-          toQ: s.toQ,
-          marksCorrectHundredths: pos,
-          marksNegativeHundredths: neg,
-        ),
-      );
-      expectedStart = s.toQ + 1;
-    }
-    if (expectedStart - 1 != _questionCount) {
-      return null;
-    }
-    return parsed;
-  }
-
-  int _computeMaxMarksHundredths(List<ExamSectionInput> sections) {
-    var total = 0;
-    for (final s in sections) {
-      total += (s.toQ - s.fromQ + 1) * s.marksCorrectHundredths;
-    }
-    return total;
-  }
-
   Future<void> _createExam(List<Student> allStudents) async {
-    final sections = _validateSections();
-    if (sections == null) {
+    if (_nameCtrl.text.trim().isEmpty || _subjectCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Sections must cover questions 1 to $_questionCount without gaps or overlaps.',
-          ),
-        ),
+        const SnackBar(content: Text('Exam name and subject are required')),
       );
       return;
     }
-    if (_nameCtrl.text.trim().isEmpty || _subjectCtrl.text.trim().isEmpty) {
+
+    final pos = MarksUtils.parseToHundredths(_posMarksCtrl.text);
+    final neg = MarksUtils.parseToHundredths(_negMarksCtrl.text);
+    if (pos == null || pos <= 0 || neg == null || neg < 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Exam name and subject are required.')),
+        const SnackBar(content: Text('Check positive and negative marks values')),
       );
-      setState(() => _step = 0);
       return;
     }
 
@@ -264,9 +81,8 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
         allStudents.where((s) => _selectedStudentIds.contains(s.id)).toList();
     if (selected.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select at least one student.')),
+        const SnackBar(content: Text('Select at least one student')),
       );
-      setState(() => _step = 2);
       return;
     }
 
@@ -278,19 +94,27 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
     setState(() => _submitting = true);
     try {
       final examId = await ref.read(examsControllerProvider.notifier).createExam(
-            name: _nameCtrl.text,
-            type: _examType,
-            subject: _subjectCtrl.text,
-            examDate: _examDate,
-            questionCount: _questionCount,
-            optionCount: _optionCount,
-            setCount: _setCount,
-            codeType: _codeType,
-            includePhoto: _includePhoto,
-            sections: sections,
-            students: selected,
-            roomByStudentId: roomMap,
-          );
+        name: _nameCtrl.text,
+        type: _eamcetType,
+        subject: _subjectCtrl.text,
+        examDate: _examDate,
+        questionCount: _eamcetQuestions,
+        optionCount: _eamcetOptions,
+        setCount: _setCount,
+        codeType: _codeType,
+        includePhoto: _includePhoto,
+        sections: [
+          ExamSectionInput(
+            name: 'EAMCET',
+            fromQ: 1,
+            toQ: _eamcetQuestions,
+            marksCorrectHundredths: pos,
+            marksNegativeHundredths: neg,
+          ),
+        ],
+        students: selected,
+        roomByStudentId: roomMap,
+      );
       if (!mounted) return;
       context.go('/exams/$examId/sheets');
     } catch (e) {
@@ -311,487 +135,296 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
       _selectedStudentIds.addAll(allStudents.map((s) => s.id));
     }
 
+    final dateStr = DateFormat('dd MMM yyyy').format(_examDate);
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Create Exam')),
-      body: Stepper(
-        type: StepperType.vertical,
-        currentStep: _step,
-        onStepTapped: (idx) => setState(() => _step = idx),
-        controlsBuilder: (context, details) {
-          final isLast = _step == 3;
-          return Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Row(
-              children: [
-                FilledButton.icon(
-                  onPressed: _submitting
-                      ? null
-                      : () {
-                          if (_step == 0 &&
-                              (_nameCtrl.text.trim().isEmpty ||
-                                  _subjectCtrl.text.trim().isEmpty)) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Enter exam name and subject.'),
-                              ),
-                            );
-                            return;
-                          }
-                          if (_step == 1 && _validateSections() == null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Sections must contiguously cover Q1–Q$_questionCount.',
-                                ),
-                              ),
-                            );
-                            return;
-                          }
-                          if (isLast) {
-                            _createExam(allStudents);
-                          } else {
-                            setState(() => _step += 1);
-                          }
-                        },
-                  icon: _submitting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(isLast ? Icons.check : Icons.arrow_forward),
-                  label: Text(
-                    isLast ? 'Create & Preview Sheets' : 'Next',
-                  ),
+      appBar: AppBar(title: const Text('Create EAMCET exam')),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.md,
+            AppSpace.sm,
+            AppSpace.md,
+            AppSpace.sm,
+          ),
+          decoration: const BoxDecoration(
+            color: AppTheme.surface,
+            border: Border(top: BorderSide(color: AppTheme.border)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_selectedStudentIds.length} students',
+                      style: AppTheme.tabular(
+                        Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    Text(
+                      'EAMCET · 160Q × 4 opts',
+                      style: AppTheme.tabular(
+                        Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ),
+                  ],
                 ),
-                if (_step > 0) ...[
-                  const SizedBox(width: 12),
-                  TextButton(
-                    onPressed: _submitting
-                        ? null
-                        : () => setState(() => _step -= 1),
-                    child: const Text('Back'),
-                  ),
-                ],
-              ],
+              ),
+              FilledButton.icon(
+                onPressed: _submitting ? null : () => _createExam(allStudents),
+                icon: _submitting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.check_rounded, size: 18),
+                label: const Text('Create & preview sheets'),
+              ),
+            ],
+          ),
+        ),
+      ),
+      body: ResponsiveBody(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.md,
+            AppSpace.xs,
+            AppSpace.md,
+            AppSpace.xl,
+          ),
+          children: [
+            // 1. Exam details & EAMCET settings
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: AppSpace.xs,
+                      runSpacing: AppSpace.xs,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Exam details',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const AppStatusTag(
+                          label: 'EAMCET · 160Q · A–D',
+                          foreground: AppTheme.primary,
+                          background: AppTheme.primarySoft,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    TextField(
+                      controller: _nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Exam name',
+                        hintText: 'EAMCET Mock Test 1',
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    TextField(
+                      controller: _subjectCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Subject / Stream',
+                        hintText: 'MPC / BiPC',
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.xs),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: _subjectSuggestions.map((s) {
+                        return ActionChip(
+                          label: Text(s),
+                          onPressed: () => setState(() => _subjectCtrl.text = s),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(44),
+                      ),
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: _examDate,
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2035),
+                        );
+                        if (picked != null) setState(() => _examDate = picked);
+                      },
+                      icon: const Icon(Icons.calendar_today_outlined, size: 17),
+                      label: Text('Exam date: $dateStr'),
+                    ),
+                    const SizedBox(height: AppSpace.md),
+                    const Divider(height: 1),
+                    const SizedBox(height: AppSpace.md),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _posMarksCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: '+Marks per correct',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: TextField(
+                            controller: _negMarksCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: '-Negative marks',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppSelectField<int>(
+                            label: 'Paper sets',
+                            value: _setCount,
+                            options: const [
+                              AppSelectOption(value: 0, label: 'None (Single)'),
+                              AppSelectOption(value: 2, label: '2 Sets (A–B)'),
+                              AppSelectOption(value: 3, label: '3 Sets (A–C)'),
+                              AppSelectOption(value: 4, label: '4 Sets (A–D)'),
+                            ],
+                            onChanged: (v) => setState(() => _setCount = v),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: AppSelectField<SheetCodeType>(
+                            label: 'Sheet code',
+                            value: _codeType,
+                            options: const [
+                              AppSelectOption(
+                                value: SheetCodeType.qr,
+                                label: 'QR Code',
+                              ),
+                              AppSelectOption(
+                                value: SheetCodeType.code128,
+                                label: 'Code 128',
+                              ),
+                            ],
+                            onChanged: (v) {
+                              setState(() {
+                                _codeType = v;
+                                if (_codeType == SheetCodeType.code128) {
+                                  _includePhoto = false;
+                                }
+                              });
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.xs),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Print student photos',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      subtitle: Text(
+                        _codeType == SheetCodeType.code128
+                            ? 'Available with QR Code sheets'
+                            : 'Optional ID photo box on sheets',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      value: _includePhoto,
+                      onChanged: _codeType == SheetCodeType.code128
+                          ? null
+                          : (v) => setState(() => _includePhoto = v),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          );
-        },
-        steps: [
-          Step(
-            title: const Text('Details'),
-            isActive: _step >= 0,
-            state: _step > 0 ? StepState.complete : StepState.indexed,
-            content: _buildDetailsStep(),
-          ),
-          Step(
-            title: const Text('Questions & Marking'),
-            isActive: _step >= 1,
-            state: _step > 1 ? StepState.complete : StepState.indexed,
-            content: _buildQuestionsStep(),
-          ),
-          Step(
-            title: Text('Students (${_selectedStudentIds.length} selected)'),
-            isActive: _step >= 2,
-            state: _step > 2 ? StepState.complete : StepState.indexed,
-            content: _buildStudentsStep(studentsAsync),
-          ),
-          Step(
-            title: const Text('Preview'),
-            isActive: _step >= 3,
-            content: _buildPreviewStep(allStudents),
-          ),
-        ],
+            const SizedBox(height: AppSpace.sm),
+
+            // 2. Assigned students roster
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Students (${_selectedStudentIds.length}/${allStudents.length})',
+                            style: AppTheme.tabular(
+                              Theme.of(context).textTheme.titleMedium,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpace.xs),
+                        TextButton(
+                          onPressed: () => context.go('/students'),
+                          child: const Text('Manage roster'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.xs),
+                    _buildStudentsBody(studentsAsync),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildDetailsStep() {
-    final dateStr = DateFormat('dd MMM yyyy').format(_examDate);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          controller: _nameCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Exam Name *',
-            hintText: 'e.g. Mid-Term 1',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          initialValue: _examType,
-          decoration: const InputDecoration(
-            labelText: 'Exam Type',
-            border: OutlineInputBorder(),
-          ),
-          items: _examTypes
-              .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-              .toList(),
-          onChanged: (v) {
-            if (v != null) setState(() => _examType = v);
-          },
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _subjectCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Subject *',
-            hintText: 'e.g. Data Structures',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
-          ),
-          onPressed: () async {
-            final picked = await showDatePicker(
-              context: context,
-              initialDate: _examDate,
-              firstDate: DateTime(2020),
-              lastDate: DateTime(2035),
-            );
-            if (picked != null) setState(() => _examDate = picked);
-          },
-          icon: const Icon(Icons.calendar_today_outlined),
-          label: Text('Exam Date: $dateStr'),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildQuestionsStep() {
-    final parsedSections = _validateSections();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Exam Question Presets',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: _questionPresets.map((preset) {
-            final selected = _questionCount == preset.questions;
-            return ChoiceChip(
-              label: Text(preset.label),
-              selected: selected,
-              onSelected: (_) {
-                setState(() {
-                  _questionCount = preset.questions;
-                  _optionCount = preset.options;
-                  if (preset.examType != null) {
-                    _examType = preset.examType!;
-                  }
-                  if (_sections.length == 1) {
-                    _sections.first.toQ = _questionCount;
-                    if (preset.examType != null) {
-                      _sections.first.marksCorrectStr = preset.posMarks;
-                      _sections.first.marksNegativeStr = preset.negMarks;
-                    }
-                  }
-                });
-              },
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Questions: $_questionCount (1 page A4)',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            SizedBox(
-              width: 90,
-              child: TextFormField(
-                key: ValueKey('q_$_questionCount'),
-                initialValue: '$_questionCount',
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: '1–200',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                onChanged: (v) {
-                  final n = int.tryParse(v);
-                  if (n != null && n >= 1 && n <= 200) {
-                    setState(() {
-                      _questionCount = n;
-                      _syncSingleSectionEnd();
-                    });
-                  }
-                },
-              ),
-            ),
-          ],
-        ),
-        Slider(
-          value: _questionCount.toDouble(),
-          min: 1,
-          max: 200,
-          divisions: 199,
-          label: '$_questionCount',
-          onChanged: (v) {
-            setState(() {
-              _questionCount = v.round();
-              _syncSingleSectionEnd();
-            });
-          },
-        ),
-        const SizedBox(height: 8),
-        const Text('Options per question (2–5)',
-            style: TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 6),
-        SegmentedButton<int>(
-          segments: const [
-            ButtonSegment(value: 2, label: Text('2')),
-            ButtonSegment(value: 3, label: Text('3')),
-            ButtonSegment(value: 4, label: Text('4')),
-            ButtonSegment(value: 5, label: Text('5')),
-          ],
-          selected: {_optionCount},
-          onSelectionChanged: (s) => setState(() => _optionCount = s.first),
-        ),
-        const SizedBox(height: 12),
-        const Text('Question Paper Sets',
-            style: TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 6),
-        SegmentedButton<int>(
-          segments: const [
-            ButtonSegment(value: 0, label: Text('None')),
-            ButtonSegment(value: 2, label: Text('A–B')),
-            ButtonSegment(value: 3, label: Text('A–C')),
-            ButtonSegment(value: 4, label: Text('A–D')),
-          ],
-          selected: {_setCount},
-          onSelectionChanged: (s) => setState(() => _setCount = s.first),
-        ),
-        const SizedBox(height: 12),
-        const Text('Sheet Code Type',
-            style: TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 6),
-        SegmentedButton<SheetCodeType>(
-          segments: const [
-            ButtonSegment(value: SheetCodeType.qr, label: Text('QR Code (Default)')),
-            ButtonSegment(value: SheetCodeType.code128, label: Text('Code 128')),
-          ],
-          selected: {_codeType},
-          onSelectionChanged: (s) {
-            setState(() {
-              _codeType = s.first;
-              if (_codeType == SheetCodeType.code128) {
-                _includePhoto = false;
-              }
-            });
-          },
-        ),
-        const SizedBox(height: 8),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Print Student Photos'),
-          subtitle: Text(
-            _codeType == SheetCodeType.code128
-                ? 'Disabled when using Code 128'
-                : 'Off by default. Missing photos never block sheet creation.',
-          ),
-          value: _includePhoto,
-          onChanged: _codeType == SheetCodeType.code128
-              ? null
-              : (v) => setState(() => _includePhoto = v),
-        ),
-        const Divider(height: 24),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Sections & Marking',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            TextButton.icon(
-              onPressed: () {
-                setState(() {
-                  final lastTo =
-                      _sections.isEmpty ? 0 : _sections.last.toQ;
-                  final nextFrom = (lastTo + 1).clamp(1, _questionCount);
-                  _sections.add(
-                    _EditableSection(
-                      name:
-                          'Section ${String.fromCharCode(65 + _sections.length)}',
-                      fromQ: nextFrom,
-                      toQ: _questionCount,
-                      marksCorrectStr: '1',
-                      marksNegativeStr: '0',
-                    ),
-                  );
-                });
-              },
-              icon: const Icon(Icons.add),
-              label: const Text('Add Section'),
-            ),
-          ],
-        ),
-        if (parsedSections == null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              'Make sure sections cover 1 to $_questionCount with no gaps or overlaps.',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
-                fontSize: 12.5,
-              ),
-            ),
-          ),
-        ...List.generate(_sections.length, (i) {
-          final sec = _sections[i];
-          return Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          initialValue: sec.name,
-                          decoration: const InputDecoration(
-                            labelText: 'Section Name',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (v) => sec.name = v,
-                        ),
-                      ),
-                      if (_sections.length > 1)
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () =>
-                              setState(() => _sections.removeAt(i)),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          key: ValueKey('from_${i}_${sec.fromQ}'),
-                          initialValue: '${sec.fromQ}',
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'From Q',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (v) =>
-                              setState(() => sec.fromQ = int.tryParse(v) ?? 1),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextFormField(
-                          key: ValueKey('to_${i}_${sec.toQ}'),
-                          initialValue: '${sec.toQ}',
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'To Q',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (v) =>
-                              setState(() => sec.toQ = int.tryParse(v) ?? _questionCount),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextFormField(
-                          initialValue: sec.marksCorrectStr,
-                          keyboardType:
-                              const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: '+Marks',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (v) =>
-                              setState(() => sec.marksCorrectStr = v),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextFormField(
-                          initialValue: sec.marksNegativeStr,
-                          keyboardType:
-                              const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: '-Negative',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (v) =>
-                              setState(() => sec.marksNegativeStr = v),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        }),
-      ],
-    );
-  }
-
-  Widget _buildStudentsStep(AsyncValue<List<Student>> studentsAsync) {
-    // Loading state
+  Widget _buildStudentsBody(AsyncValue<List<Student>> studentsAsync) {
     if (studentsAsync.isLoading) {
       return const Padding(
-        padding: EdgeInsets.all(24),
-        child: Center(child: CircularProgressIndicator()),
+        padding: EdgeInsets.all(AppSpace.lg),
+        child: SmoothLoadingView(label: 'Loading students'),
       );
     }
-    // Error state
     if (studentsAsync.hasError) {
-      return Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline, color: Colors.red, size: 36),
-            const SizedBox(height: 8),
-            Text(
-              'Could not load students: ${studentsAsync.error}',
-              style: const TextStyle(color: Colors.red),
-            ),
-          ],
-        ),
-      );
+      return ErrorStateView(message: '${studentsAsync.error}');
     }
 
     final allStudents = studentsAsync.value ?? const <Student>[];
-
     if (allStudents.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('No students in the database yet.'),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () => context.go('/students'),
-            icon: const Icon(Icons.people_outline),
-            label: const Text('Go to Students & Import'),
-          ),
-        ],
+      return EmptyStateView(
+        icon: Icons.groups_outlined,
+        title: 'No students yet',
+        subtitle: 'Import or add students before creating sheets.',
+        actionLabel: 'Go to Students',
+        onAction: () => context.go('/students'),
       );
     }
 
@@ -830,29 +463,24 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
       children: [
         TextField(
           controller: _roomCtrl,
           decoration: const InputDecoration(
-            labelText: 'Room / Hall (Optional)',
-            hintText: 'e.g. Block B - 204',
-            border: OutlineInputBorder(),
-            isDense: true,
+            labelText: 'Room / Hall (optional)',
+            hintText: 'Block B - 204',
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: AppSpace.xs),
         TextField(
           controller: _studentSearchCtrl,
           decoration: const InputDecoration(
             hintText: 'Filter students by PIN or name',
-            prefixIcon: Icon(Icons.search),
-            border: OutlineInputBorder(),
-            isDense: true,
+            prefixIcon: Icon(Icons.search_rounded, size: 18),
           ),
           onChanged: (v) => setState(() => _studentSearch = v.trim()),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpace.xs),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -863,16 +491,16 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
                 items: years,
                 onChanged: (v) => setState(() => _filterYear = v),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpace.xs),
               _MiniFilter(
                 label: 'Branch',
                 value: _filterBranch,
                 items: branches,
                 onChanged: (v) => setState(() => _filterBranch = v),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpace.xs),
               _MiniFilter(
-                label: 'Sec',
+                label: 'Section',
                 value: _filterSection,
                 items: sections,
                 onChanged: (v) => setState(() => _filterSection = v),
@@ -880,47 +508,54 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpace.xs),
         Row(
           children: [
             TextButton(
               onPressed: () => setState(() {
                 _selectedStudentIds.addAll(filtered.map((s) => s.id));
               }),
-              child: Text('Select Filtered (${filtered.length})'),
+              child: Text('Select filtered (${filtered.length})'),
             ),
             TextButton(
               onPressed: () => setState(() {
                 _selectedStudentIds.removeAll(filtered.map((s) => s.id));
               }),
-              child: const Text('Clear Filtered'),
+              child: const Text('Clear filtered'),
             ),
           ],
         ),
-        // Use a fixed-height box so the Stepper's unbounded vertical
-        // constraint doesn't cause a layout overflow red-screen.
         SizedBox(
-          height: 280,
+          height: 260,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
-              ),
-              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppTheme.border),
+              borderRadius: BorderRadius.circular(AppRadius.sm),
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: ListView.builder(
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              child: ListView.separated(
                 itemCount: filtered.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
                 itemBuilder: (_, i) {
                   final st = filtered[i];
                   final checked = _selectedStudentIds.contains(st.id);
                   return CheckboxListTile(
                     dense: true,
                     value: checked,
-                    title: Text('${st.pin} • ${st.name}'),
-                    subtitle:
-                        Text('Y${st.year} ${st.branch} ${st.classSection}'),
+                    title: Text(
+                      '${st.pin} • ${st.name}',
+                      style: AppTheme.tabular(
+                        const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Y${st.year} ${st.branch} ${st.classSection}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                     onChanged: (v) => setState(() {
                       if (v == true) {
                         _selectedStudentIds.add(st.id);
@@ -935,62 +570,6 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildPreviewStep(List<Student> allStudents) {
-    final layout = SheetLayout(
-      questionCount: _questionCount,
-      optionCount: _optionCount,
-      setCount: _setCount,
-      codeType: _codeType,
-      includePhoto: _includePhoto,
-    );
-    final sections = _validateSections();
-    final maxMarks = sections == null
-        ? 'Invalid sections'
-        : MarksUtils.formatHundredths(_computeMaxMarksHundredths(sections));
-
-    final selected =
-        allStudents.where((s) => _selectedStudentIds.contains(s.id)).toList();
-    final missingPhotos = _includePhoto
-        ? selected.where((s) => s.photoPath == null).length
-        : 0;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${_nameCtrl.text.trim()} (${_subjectCtrl.text.trim()})',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-            const SizedBox(height: 8),
-            Text('Type: $_examType • Date: ${DateFormat('dd MMM yyyy').format(_examDate)}'),
-            Text('Questions: $_questionCount • Options: $_optionCount • Pages/student: ${layout.pageCount}'),
-            Text('Sets: ${_setCount == 0 ? "None" : "A–${SheetLayout.setLabels[_setCount - 1]}"} • Code: ${_codeType.label}'),
-            Text('Max Marks: $maxMarks'),
-            Text('Assigned Students: ${selected.length} (${selected.length * layout.pageCount} pages before spares)'),
-            if (missingPhotos > 0) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Note: $missingPhotos selected students do not have photos. Blank photo boxes will be printed.',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.tertiary,
-                  fontSize: 12.5,
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            const Text(
-              'Reminder: Print generated PDFs at 100% scale. Once sheets are exported, layout/questions/options are locked while marking & keys stay editable.',
-              style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1011,19 +590,14 @@ class _MiniFilter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 112,
-      child: DropdownButtonFormField<String?>(
-        initialValue: value,
-        isDense: true,
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        ),
-        items: [
-          const DropdownMenuItem<String?>(value: null, child: Text('All')),
-          ...items.map((e) => DropdownMenuItem<String?>(value: e, child: Text(e))),
+      width: 118,
+      child: AppSelectField<String?>(
+        label: label,
+        value: value,
+        compact: true,
+        options: [
+          const AppSelectOption<String?>(value: null, label: 'All'),
+          ...items.map((e) => AppSelectOption<String?>(value: e, label: e)),
         ],
         onChanged: onChanged,
       ),

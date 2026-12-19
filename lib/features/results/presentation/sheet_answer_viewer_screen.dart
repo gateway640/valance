@@ -10,6 +10,7 @@ import '../../../app/providers.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/layout/sheet_layout.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/media_store.dart';
 import '../../../core/utils/money_marks.dart';
 import '../../../omr/template/sheet_template.dart';
@@ -160,33 +161,31 @@ class _SheetAnswerViewerScreenState
     );
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: AppTheme.canvas,
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
         title: dataAsync.when(
           data: (d) => d == null
-              ? const Text('Sheet Viewer')
+              ? const Text('Sheet viewer')
               : Text(
                   '${d.examStudent.snapshotPin} · ${d.examStudent.snapshotName}',
                   style: const TextStyle(fontSize: 15),
                 ),
-          loading: () => const Text('Loading…'),
+          loading: () => const Text('Loading'),
           error: (_, _) => const Text('Error'),
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: AppSpace.sm),
             child: Row(
               mainAxisSize: MainAxisSize.min,
-              children: [
-                _LegendDot(color: Colors.green.shade400, label: 'Correct'),
-                const SizedBox(width: 8),
-                _LegendDot(color: Colors.red.shade400, label: 'Wrong'),
-                const SizedBox(width: 8),
-                _LegendDot(color: Colors.amber.shade400, label: 'Flagged'),
-                const SizedBox(width: 8),
-                _LegendDot(color: Colors.blue.shade300, label: 'Key'),
+              children: const [
+                _LegendDot(color: AppTheme.emerald, label: 'Correct'),
+                SizedBox(width: 8),
+                _LegendDot(color: AppTheme.danger, label: 'Wrong'),
+                SizedBox(width: 8),
+                _LegendDot(color: AppTheme.warning, label: 'Flag'),
+                SizedBox(width: 8),
+                _LegendDot(color: AppTheme.primary, label: 'Key'),
               ],
             ),
           ),
@@ -194,30 +193,24 @@ class _SheetAnswerViewerScreenState
       ),
       body: dataAsync.when(
         loading: () => const Center(
-          child: CircularProgressIndicator(color: Colors.white),
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              color: AppTheme.primary,
+            ),
+          ),
         ),
         error: (e, _) => Center(
-          child: Text(
-            'Could not load sheet: $e',
-            style: const TextStyle(color: Colors.white),
-          ),
+          child: Text('Could not load sheet: $e'),
         ),
         data: (data) {
           if (data == null) {
-            return const Center(
-              child: Text(
-                'No scan found for this student.',
-                style: TextStyle(color: Colors.white70),
-              ),
-            );
+            return const Center(child: Text('No scan found for this student.'));
           }
           if (data.imageBytes == null || data.imageBytes!.isEmpty) {
-            return const Center(
-              child: Text(
-                'Sheet image not available.',
-                style: TextStyle(color: Colors.white70),
-              ),
-            );
+            return const Center(child: Text('Sheet image not available.'));
           }
 
           return FutureBuilder<ui.Image?>(
@@ -227,17 +220,19 @@ class _SheetAnswerViewerScreenState
             builder: (context, snap) {
               if (snap.connectionState != ConnectionState.done) {
                 return const Center(
-                  child: CircularProgressIndicator(color: Colors.white),
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: AppTheme.primary,
+                    ),
+                  ),
                 );
               }
               final img = snap.data;
               if (img == null) {
-                return const Center(
-                  child: Text(
-                    'Could not decode sheet image.',
-                    style: TextStyle(color: Colors.white70),
-                  ),
-                );
+                return const Center(child: Text('Could not decode sheet image.'));
               }
               if (_sheetImage == null) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -250,40 +245,52 @@ class _SheetAnswerViewerScreenState
                   if (data.result != null)
                     Container(
                       width: double.infinity,
-                      color: Colors.grey.shade900,
+                      decoration: const BoxDecoration(
+                        color: AppTheme.surface,
+                        border: Border(
+                          top: BorderSide(color: AppTheme.border),
+                          bottom: BorderSide(color: AppTheme.border),
+                        ),
+                      ),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
+                        horizontal: AppSpace.md,
+                        vertical: AppSpace.xs,
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
                             'Score: ${MarksUtils.formatHundredths(data.result!.score)} / ${MarksUtils.formatHundredths(data.result!.maxScore)}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
+                            style: AppTheme.tabular(
+                              Theme.of(context).textTheme.titleMedium,
                             ),
                           ),
                           Text(
-                            '✓ ${data.result!.correct}   ✗ ${data.result!.wrong}   — ${data.result!.blank}',
-                            style: TextStyle(
-                              color: Colors.grey.shade300,
-                              fontSize: 13,
+                            'C ${data.result!.correct}  •  W ${data.result!.wrong}  •  B ${data.result!.blank}',
+                            style: AppTheme.tabular(
+                              Theme.of(context).textTheme.bodySmall,
                             ),
                           ),
                         ],
                       ),
                     ),
                   Expanded(
-                    child: SheetAnswerOverlayView(
-                      image: img,
-                      template: data.template,
-                      answerByQ: data.answerByQ,
-                      keyByQ: data.keyByQ,
-                      flaggedQuestions: data.flaggedQuestions,
-                      hasAnswerKey: data.keyByQ.isNotEmpty,
+                    child: Container(
+                      margin: const EdgeInsets.all(AppSpace.xs),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(AppRadius.sm),
+                        border: Border.all(color: AppTheme.border),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: SheetAnswerOverlayView(
+                        image: img,
+                        template: data.template,
+                        answerByQ: data.answerByQ,
+                        keyByQ: data.keyByQ,
+                        flaggedQuestions: data.flaggedQuestions,
+                        hasAnswerKey: data.keyByQ.isNotEmpty,
+                      ),
                     ),
                   ),
                 ],
@@ -314,7 +321,7 @@ class _LegendDot extends StatelessWidget {
         const SizedBox(width: 3),
         Text(
           label,
-          style: const TextStyle(color: Colors.white70, fontSize: 10),
+          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
         ),
       ],
     );

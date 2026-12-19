@@ -10,12 +10,14 @@ import '../../../app/providers.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/layout/sheet_layout.dart';
 import '../../../core/scoring/bubble_classifier.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_controls.dart';
 import '../../sheets/domain/sheet_pdf_generator.dart';
 import '../domain/scan_pipeline_models.dart';
 import 'scanner_controller.dart';
 
-/// Proof screen: generate a sample OMR PDF and run the full Stages 1–9
-/// OpenCV + pure-Dart pipeline with diagnostics & overlay inspection.
+/// Proof screen: generate a sample OMR PDF and inspect the pure-Dart OMR
+/// detection, perspective alignment, and overlay scoring pipeline.
 class ScannerProofScreen extends ConsumerStatefulWidget {
   const ScannerProofScreen({super.key});
 
@@ -24,8 +26,8 @@ class ScannerProofScreen extends ConsumerStatefulWidget {
 }
 
 class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
-  int _questionCount = 160;
-  int _optionCount = 4;
+  final int _questionCount = 160;
+  final int _optionCount = 4;
   final int _setCount = 0;
   SheetCodeType _codeType = SheetCodeType.qr;
   bool _busy = false;
@@ -195,20 +197,6 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
     return Uint8List.fromList(img.encodePng(decoded));
   }
 
-  static const _questionPresets = <({String label, int questions})>[
-    (label: 'EAPCET (160)', questions: 160),
-    (label: '50 Q', questions: 50),
-    (label: '60 Q', questions: 60),
-    (label: 'JEE Advanced (54)', questions: 54),
-    (label: 'JEE Main (75)', questions: 75),
-    (label: '90 Q', questions: 90),
-    (label: '100 Q', questions: 100),
-    (label: '120 Q', questions: 120),
-    (label: '150 Q', questions: 150),
-    (label: 'NEET (180)', questions: 180),
-    (label: '200 Q', questions: 200),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -226,78 +214,32 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Test Configuration',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _questionPresets.map((preset) {
-                      return ChoiceChip(
-                        label: Text(preset.label),
-                        selected: _questionCount == preset.questions,
-                        onSelected: (_) =>
-                            setState(() => _questionCount = preset.questions),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 10),
                   Row(
                     children: [
-                      Expanded(child: Text('Questions: $_questionCount')),
-                      DropdownButton<int>(
-                        value: _questionCount,
-                        items: [
-                          10,
-                          25,
-                          50,
-                          54,
-                          60,
-                          75,
-                          90,
-                          100,
-                          120,
-                          150,
-                          160,
-                          180,
-                          200
-                        ]
-                            .map((q) =>
-                                DropdownMenuItem(value: q, child: Text('$q')))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) setState(() => _questionCount = v);
-                        },
+                      Text(
+                        'EAMCET calibration test',
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      const SizedBox(width: 16),
-                      Expanded(child: Text('Options: $_optionCount')),
-                      DropdownButton<int>(
-                        value: _optionCount,
-                        items: [2, 3, 4, 5]
-                            .map((o) =>
-                                DropdownMenuItem(value: o, child: Text('$o')))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) setState(() => _optionCount = v);
-                        },
+                      const Spacer(),
+                      const AppStatusTag(
+                        label: '160Q · A–D',
+                        foreground: AppTheme.primary,
+                        background: AppTheme.primarySoft,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  SegmentedButton<SheetCodeType>(
-                    segments: const [
-                      ButtonSegment(
-                          value: SheetCodeType.qr, label: Text('QR Code')),
-                      ButtonSegment(
-                          value: SheetCodeType.code128, label: Text('Code 128')),
+                  const SizedBox(height: AppSpace.sm),
+                  AppSelectField<SheetCodeType>(
+                    label: 'Sheet code format',
+                    value: _codeType,
+                    compact: true,
+                    options: const [
+                      AppSelectOption(value: SheetCodeType.qr, label: 'QR Code'),
+                      AppSelectOption(value: SheetCodeType.code128, label: 'Code 128'),
                     ],
-                    selected: {_codeType},
-                    onSelectionChanged: (s) =>
-                        setState(() => _codeType = s.first),
+                    onChanged: (v) => setState(() => _codeType = v),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppSpace.sm),
                   Wrap(
                     spacing: 10,
                     runSpacing: 10,

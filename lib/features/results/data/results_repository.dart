@@ -26,6 +26,7 @@ class QuestionAnalysisItem {
     required this.wrongCount,
     required this.blankCount,
     required this.optionCounts,
+    this.keyLabel = '',
   });
 
   final int questionNumber;
@@ -34,9 +35,32 @@ class QuestionAnalysisItem {
   final int wrongCount;
   final int blankCount;
   final List<int> optionCounts;
+  final String keyLabel;
 
   double get accuracyPercent =>
       attemptedCount == 0 ? 0.0 : (correctCount / attemptedCount) * 100.0;
+}
+
+class SectionAnalysisItem {
+  const SectionAnalysisItem({
+    required this.name,
+    required this.fromQ,
+    required this.toQ,
+    required this.questionCount,
+    required this.correctCount,
+    required this.wrongCount,
+    required this.blankCount,
+    required this.averageAccuracyPercent,
+  });
+
+  final String name;
+  final int fromQ;
+  final int toQ;
+  final int questionCount;
+  final int correctCount;
+  final int wrongCount;
+  final int blankCount;
+  final double averageAccuracyPercent;
 }
 
 class ExamResultsOverview {
@@ -52,6 +76,7 @@ class ExamResultsOverview {
     required this.incompleteScansCount,
     required this.unassignedScansCount,
     required this.questionAnalysis,
+    this.sectionAnalysis = const [],
   });
 
   final Exam exam;
@@ -65,6 +90,7 @@ class ExamResultsOverview {
   final int incompleteScansCount;
   final int unassignedScansCount;
   final List<QuestionAnalysisItem> questionAnalysis;
+  final List<SectionAnalysisItem> sectionAnalysis;
 
   bool get canApprove =>
       flaggedScansCount == 0 &&
@@ -175,6 +201,34 @@ class ResultsRepository {
       scoredEsIds: scoredEsIds,
     );
 
+    final secAnalysis = <SectionAnalysisItem>[];
+    for (final sec in sections) {
+      var corr = 0;
+      var wrg = 0;
+      var blk = 0;
+      var att = 0;
+      for (final qa in analysis) {
+        if (qa.questionNumber >= sec.fromQ && qa.questionNumber <= sec.toQ) {
+          corr += qa.correctCount;
+          wrg += qa.wrongCount;
+          blk += qa.blankCount;
+          att += qa.attemptedCount;
+        }
+      }
+      secAnalysis.add(
+        SectionAnalysisItem(
+          name: sec.name,
+          fromQ: sec.fromQ,
+          toQ: sec.toQ,
+          questionCount: sec.toQ - sec.fromQ + 1,
+          correctCount: corr,
+          wrongCount: wrg,
+          blankCount: blk,
+          averageAccuracyPercent: att == 0 ? 0.0 : (corr / att) * 100.0,
+        ),
+      );
+    }
+
     return ExamResultsOverview(
       exam: exam,
       rankedResults: ranked,
@@ -187,6 +241,7 @@ class ResultsRepository {
       incompleteScansCount: incompleteCount,
       unassignedScansCount: unassignedCount,
       questionAnalysis: analysis,
+      sectionAnalysis: secAnalysis,
     );
   }
 
@@ -217,6 +272,19 @@ class ResultsRepository {
               scoredEsIds.contains(s.examStudentId),
         )
         .toList();
+    final defaultSet = exam.setCount == 0
+        ? 'none'
+        : (keyBySetQ.containsKey('A')
+            ? 'A'
+            : (keyBySetQ.keys.firstOrNull ?? 'none'));
+    String keyTextForQ(int qNum) {
+      final k = keyBySetQ[defaultSet]?[qNum];
+      if (k == null) return '';
+      if (k.cancelled) return 'Cancelled';
+      const labels = 'ABCDEF';
+      return k.opts.where((i) => i >= 0 && i < labels.length).map((i) => labels[i]).join(',');
+    }
+
     if (validScans.isEmpty) {
       return List.generate(
         exam.questionCount,
@@ -227,6 +295,7 @@ class ResultsRepository {
           wrongCount: 0,
           blankCount: 0,
           optionCounts: List.filled(exam.optionCount, 0),
+          keyLabel: keyTextForQ(i + 1),
         ),
       );
     }
@@ -287,6 +356,7 @@ class ResultsRepository {
         wrongCount: wrong[i],
         blankCount: blank[i],
         optionCounts: optDist[i],
+        keyLabel: keyTextForQ(i + 1),
       ),
     );
   }

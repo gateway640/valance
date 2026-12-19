@@ -105,6 +105,8 @@ class OmrFrameProcessor {
     );
   }
 
+  Future<Uint8List?> renderDeepInkPng() => _cvWorker.renderDeepInkPng();
+
   Future<Uint8List> encodeGrayToPng(
     Uint8List grayBytes, {
     required int width,

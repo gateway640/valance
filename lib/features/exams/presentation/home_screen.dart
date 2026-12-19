@@ -1,16 +1,18 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../app/providers.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/common_states.dart';
 import '../../../core/widgets/smooth_ui.dart'
     show PressableScale, ResponsiveBody, SectionHeader;
 import '../../students/presentation/students_controller.dart';
+import 'exam_share_dialogs.dart';
 import 'exams_controller.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -28,16 +30,24 @@ class HomeScreen extends ConsumerWidget {
         title: const Text(AppConstants.appName),
         actions: [
           IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(CupertinoIcons.settings),
-            onPressed: () => context.push('/settings'),
+            tooltip: 'Import exam package (.valance)',
+            icon: const Icon(Icons.file_download_outlined),
+            onPressed: () => showImportExamPackageFlow(
+              context: context,
+              ref: ref,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Scanner calibration proof',
+            icon: const Icon(Icons.tune_rounded),
+            onPressed: () => context.push('/cv-proof'),
           ),
           Padding(
-            padding: const EdgeInsets.only(right: AppSpace.sm),
+            padding: const EdgeInsets.only(right: AppSpace.xs),
             child: IconButton(
-              tooltip: 'Scanner & Sheet Proof',
-              icon: const Icon(CupertinoIcons.wand_stars),
-              onPressed: () => context.push('/cv-proof'),
+              tooltip: 'Settings',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => context.push('/settings'),
             ),
           ),
         ],
@@ -57,49 +67,40 @@ class HomeScreen extends ConsumerWidget {
               AppSpace.xxl,
             ),
             children: [
-              // College brand info is kept in AppConstants and used on
-              // printed OMR sheets — it is intentionally not shown here.
-              const SizedBox(height: AppSpace.xs),
-
-              // Primary Actions: Create OMR & Quick Scan
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  return Row(
-                    children: [
-                      Expanded(
-                        child: _PrimaryActionCard(
-                          icon: CupertinoIcons.doc_text_fill,
-                          title: 'Create OMR',
-                          subtitle: 'New exam & sheets',
-                          accentColor: AppTheme.primary,
-                          onTap: () => context.push('/exams/create'),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpace.sm),
-                      Expanded(
-                        child: _PrimaryActionCard(
-                          icon: CupertinoIcons.qrcode_viewfinder,
-                          title: 'Quick Scan',
-                          subtitle: 'Scan exam sheets',
-                          accentColor: AppTheme.emerald,
-                          onTap: () => _openQuickScanPicker(
-                            context,
-                            examsAsync.value ?? const [],
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: AppSpace.sm),
-
-              // Quick Overview Pills
+              // Primary actions row
               Row(
                 children: [
                   Expanded(
-                    child: _StatPillCard(
-                      icon: CupertinoIcons.person_2_fill,
+                    child: _PrimaryActionTile(
+                      icon: Icons.note_add_outlined,
+                      title: 'Create OMR',
+                      subtitle: 'New exam & sheets',
+                      onTap: () => context.push('/exams/create'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.sm),
+                  Expanded(
+                    child: _PrimaryActionTile(
+                      icon: Icons.document_scanner_outlined,
+                      title: 'Quick Scan',
+                      subtitle: 'Camera or upload',
+                      accentIcon: true,
+                      onTap: () => _openQuickScanPicker(
+                        context,
+                        examsAsync.value ?? const [],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpace.sm),
+
+              // Compact overview metrics + Import shortcut
+              Row(
+                children: [
+                  Expanded(
+                    child: _CompactMetricCard(
+                      icon: Icons.groups_outlined,
                       label: 'Students',
                       value: '$studentCount',
                       onTap: () => context.go('/students'),
@@ -107,11 +108,24 @@ class HomeScreen extends ConsumerWidget {
                   ),
                   const SizedBox(width: AppSpace.sm),
                   Expanded(
-                    child: _StatPillCard(
-                      icon: CupertinoIcons.doc_on_doc_fill,
+                    child: _CompactMetricCard(
+                      icon: Icons.assignment_outlined,
                       label: 'Exams',
                       value: '$examCount',
                       onTap: () => context.push('/exams/create'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.sm),
+                  Expanded(
+                    child: _CompactMetricCard(
+                      icon: Icons.move_to_inbox_outlined,
+                      label: 'Import',
+                      value: '.valance',
+                      isTextValue: true,
+                      onTap: () => showImportExamPackageFlow(
+                        context: context,
+                        ref: ref,
+                      ),
                     ),
                   ),
                 ],
@@ -119,22 +133,12 @@ class HomeScreen extends ConsumerWidget {
 
               const SizedBox(height: AppSpace.xl),
               SectionHeader(
-                title: 'Recent Exams',
+                title: 'Recent exams',
                 trailing: examCount > 0
-                    ? Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpace.sm,
-                          vertical: AppSpace.xxs,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppTheme.surfaceMuted,
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                        ),
-                        child: Text(
-                          '$examCount total',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
+                    ? Text(
+                        '$examCount total',
+                        style: AppTheme.tabular(
+                          Theme.of(context).textTheme.labelSmall,
                         ),
                       )
                     : null,
@@ -142,18 +146,18 @@ class HomeScreen extends ConsumerWidget {
 
               AsyncBody<List<Exam>>(
                 value: examsAsync,
-                loadingLabel: 'Loading exams...',
+                loadingLabel: 'Loading exams',
                 onRetry: () => ref.invalidate(examsListStreamProvider),
                 builder: (exams) {
                   if (exams.isEmpty) {
                     return Padding(
-                      padding: const EdgeInsets.only(top: AppSpace.md),
+                      padding: const EdgeInsets.only(top: AppSpace.sm),
                       child: Card(
                         child: EmptyStateView(
-                          icon: CupertinoIcons.doc_text,
+                          icon: Icons.assignment_outlined,
                           title: 'No exams yet',
                           subtitle:
-                              'Import your students and create your first OMR exam in seconds.',
+                              'Create a new OMR exam or import a shared .valance exam package from another lecturer.',
                           actionLabel: 'Create Exam',
                           onAction: () => context.push('/exams/create'),
                         ),
@@ -185,7 +189,7 @@ class HomeScreen extends ConsumerWidget {
     if (exams.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Create an exam first before scanning sheets.'),
+          content: Text('Create an exam first before scanning sheets'),
         ),
       );
       context.push('/exams/create');
@@ -211,7 +215,7 @@ class HomeScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Select Exam to Scan',
+                'Select exam to scan',
                 style: Theme.of(ctx).textTheme.titleLarge,
               ),
               const SizedBox(height: AppSpace.sm),
@@ -226,16 +230,16 @@ class HomeScreen extends ConsumerWidget {
                     return Card(
                       child: ListTile(
                         leading: Container(
-                          width: 40,
-                          height: 40,
+                          width: 36,
+                          height: 36,
                           decoration: BoxDecoration(
-                            color: AppTheme.primary.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(AppRadius.md),
+                            color: AppTheme.primarySoft,
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
                           ),
                           child: const Icon(
-                            CupertinoIcons.qrcode_viewfinder,
+                            Icons.document_scanner_outlined,
                             color: AppTheme.primary,
-                            size: 20,
+                            size: 18,
                           ),
                         ),
                         title: Text(
@@ -264,20 +268,20 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _PrimaryActionCard extends StatelessWidget {
-  const _PrimaryActionCard({
+class _PrimaryActionTile extends StatelessWidget {
+  const _PrimaryActionTile({
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.accentColor,
     required this.onTap,
+    this.accentIcon = false,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
-  final Color accentColor;
   final VoidCallback onTap;
+  final bool accentIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -287,29 +291,31 @@ class _PrimaryActionCard extends StatelessWidget {
         padding: const EdgeInsets.all(AppSpace.md),
         decoration: BoxDecoration(
           color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           border: Border.all(color: AppTheme.border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              width: 44,
-              height: 44,
+              width: 36,
+              height: 36,
               decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(AppRadius.md),
+                color: accentIcon ? AppTheme.primarySoft : AppTheme.surfaceMuted,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
               ),
-              child: Icon(icon, size: 22, color: accentColor),
+              child: Icon(
+                icon,
+                size: 18,
+                color: accentIcon ? AppTheme.primary : AppTheme.textPrimary,
+              ),
             ),
             const SizedBox(height: AppSpace.sm),
             Text(
               title,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(context).textTheme.titleMedium,
             ),
-            const SizedBox(height: AppSpace.xxs),
+            const SizedBox(height: 2),
             Text(
               subtitle,
               style: Theme.of(context).textTheme.bodySmall,
@@ -323,18 +329,20 @@ class _PrimaryActionCard extends StatelessWidget {
   }
 }
 
-class _StatPillCard extends StatelessWidget {
-  const _StatPillCard({
+class _CompactMetricCard extends StatelessWidget {
+  const _CompactMetricCard({
     required this.icon,
     required this.label,
     required this.value,
     required this.onTap,
+    this.isTextValue = false,
   });
 
   final IconData icon;
   final String label;
   final String value;
   final VoidCallback onTap;
+  final bool isTextValue;
 
   @override
   Widget build(BuildContext context) {
@@ -342,42 +350,43 @@ class _StatPillCard extends StatelessWidget {
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.md,
+          horizontal: AppSpace.sm,
           vertical: AppSpace.sm,
         ),
         decoration: BoxDecoration(
           color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(AppRadius.pill),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           border: Border.all(color: AppTheme.border),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 18, color: AppTheme.primary),
-            const SizedBox(width: AppSpace.xs),
-            Expanded(
-              child: Text(
-                label,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-              ),
+            Row(
+              children: [
+                Icon(icon, size: 15, color: AppTheme.textMuted),
+                const SizedBox(width: AppSpace.xxs),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.labelSmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.xs,
-                vertical: 2,
+            const SizedBox(height: AppSpace.xxs),
+            Text(
+              value,
+              style: AppTheme.tabular(
+                TextStyle(
+                  fontSize: isTextValue ? 13.5 : 18,
+                  fontWeight: FontWeight.w600,
+                  color: isTextValue ? AppTheme.primary : AppTheme.textPrimary,
+                ),
               ),
-              decoration: BoxDecoration(
-                color: AppTheme.surfaceMuted,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-              ),
-              child: Text(
-                value,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textPrimary,
-                    ),
-              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
@@ -386,13 +395,13 @@ class _StatPillCard extends StatelessWidget {
   }
 }
 
-class _ExamListCard extends StatelessWidget {
+class _ExamListCard extends ConsumerWidget {
   const _ExamListCard({required this.exam});
 
   final Exam exam;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final status = ExamStatus.fromDb(exam.status);
     final dateStr = DateFormat('dd MMM yyyy').format(exam.examDate);
 
@@ -400,23 +409,31 @@ class _ExamListCard extends StatelessWidget {
       onTap: () => context.push('/exams/${exam.id}'),
       child: Card(
         child: Padding(
-          padding: const EdgeInsets.all(AppSpace.md),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.md,
+            AppSpace.sm,
+            AppSpace.xs,
+            AppSpace.sm,
+          ),
           child: Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
                   color: AppTheme.surfaceMuted,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  border: Border.all(color: AppTheme.border),
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   '${exam.questionCount}Q',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                    color: AppTheme.textPrimary,
+                  style: AppTheme.tabular(
+                    const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
+                      color: AppTheme.textPrimary,
+                    ),
                   ),
                 ),
               ),
@@ -431,33 +448,83 @@ class _ExamListCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: AppSpace.xxs),
+                    const SizedBox(height: 2),
                     Text(
                       '${exam.subject} • ${exam.type} • $dateStr',
                       style: Theme.of(context).textTheme.bodySmall,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Code: ${exam.code}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            fontSize: 11.5,
-                          ),
-                    ),
                   ],
                 ),
               ),
               const SizedBox(width: AppSpace.xs),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  ExamStatusBadge(status: status),
-                  const SizedBox(height: AppSpace.xs),
-                  const Icon(
-                    CupertinoIcons.chevron_forward,
-                    size: 16,
-                    color: AppTheme.textSecondary,
+              ExamStatusBadge(status: status),
+              AppActionMenu<String>(
+                tooltip: 'Exam actions',
+                onSelected: (action) async {
+                  if (action == 'open') {
+                    context.push('/exams/${exam.id}');
+                  } else if (action == 'scan') {
+                    context.push('/exams/${exam.id}/scan');
+                  } else if (action == 'share') {
+                    await showShareExamPackageDialog(
+                      context: context,
+                      ref: ref,
+                      examId: exam.id,
+                    );
+                  } else if (action == 'duplicate') {
+                    final newId = await ref
+                        .read(examRepositoryProvider)
+                        .duplicateExam(sourceExamId: exam.id);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Exam duplicated')),
+                      );
+                      context.push('/exams/$newId');
+                    }
+                  } else if (action == 'delete') {
+                    final ok = await showAppConfirmDialog(
+                      context: context,
+                      title: 'Delete exam',
+                      message:
+                          'Delete "${exam.name}" along with all scanned sheets and scores?',
+                      confirmLabel: 'Delete',
+                      destructive: true,
+                    );
+                    if (ok) {
+                      await ref
+                          .read(examsControllerProvider.notifier)
+                          .deleteExam(exam.id);
+                    }
+                  }
+                },
+                entries: const [
+                  AppMenuEntry(
+                    value: 'open',
+                    label: 'Open dashboard',
+                    icon: Icons.open_in_new_rounded,
+                  ),
+                  AppMenuEntry(
+                    value: 'scan',
+                    label: 'Scan papers',
+                    icon: Icons.document_scanner_outlined,
+                  ),
+                  AppMenuEntry(
+                    value: 'share',
+                    label: 'Share package (.valance)',
+                    icon: Icons.share_outlined,
+                  ),
+                  AppMenuEntry(
+                    value: 'duplicate',
+                    label: 'Duplicate exam',
+                    icon: Icons.content_copy_outlined,
+                  ),
+                  AppMenuEntry(
+                    value: 'delete',
+                    label: 'Delete exam',
+                    icon: Icons.delete_outline_rounded,
+                    destructive: true,
                   ),
                 ],
               ),

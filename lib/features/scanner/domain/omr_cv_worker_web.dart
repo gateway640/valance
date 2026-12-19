@@ -59,6 +59,8 @@ class OmrCvWorker {
     );
   }
 
+  Future<Uint8List?> renderDeepInkPng() async => null;
+
   Future<Uint8List> encodeGrayToPng(
     Uint8List grayBytes, {
     required int width,

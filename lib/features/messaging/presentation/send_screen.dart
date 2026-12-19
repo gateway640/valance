@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/common_states.dart';
+import '../../../core/widgets/smooth_ui.dart';
 import '../../exams/presentation/exams_controller.dart';
 import '../data/messaging_repository.dart';
 import 'messaging_controller.dart';
@@ -28,8 +30,9 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     final msgsAsync = ref.watch(parentMessagesStreamProvider(widget.examId));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Send to Parents (WhatsApp)')),
-      body: AsyncBody<Exam?>(
+      appBar: AppBar(title: const Text('Send to parents')),
+      body: ResponsiveBody(
+        child: AsyncBody<Exam?>(
         value: examAsync,
         builder: (exam) {
           if (exam == null) {
@@ -171,6 +174,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
             },
           );
         },
+        ),
       ),
     );
   }
@@ -226,21 +230,10 @@ class _ParentMessageCard extends ConsumerWidget {
                     ],
                   ),
                 ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(
-                    item.messageStatus.label,
-                    style: TextStyle(
-                      color: fg,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                AppStatusTag(
+                  label: item.messageStatus.label,
+                  foreground: fg,
+                  background: bg,
                 ),
               ],
             ),

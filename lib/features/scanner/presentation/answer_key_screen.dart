@@ -7,7 +7,10 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/layout/sheet_layout.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/common_states.dart';
+import '../../../core/widgets/smooth_ui.dart';
 import '../../../grading/key_parser.dart';
 import '../../exams/presentation/exams_controller.dart';
 import '../domain/scan_pipeline_models.dart';
@@ -59,7 +62,7 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Answer key saved and results recalculated.'),
+          content: Text('Answer key saved and scores recalculated'),
         ),
       );
     } catch (e) {
@@ -75,41 +78,29 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
     final ctrl = TextEditingController();
     final pasted = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Bulk Paste Answer Key'),
-        content: SizedBox(
-          width: 400,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Paste numbered lines (e.g. "1. A", "2) B", "3 - C") or letters (e.g. "ABCDABCD" or "A, BC, X" for cancelled).',
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: ctrl,
-                maxLines: 5,
-                decoration: const InputDecoration(
-                  hintText: 'ABCDABCD...',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
+      builder: (ctx) => AppDialog(
+        title: 'Bulk paste answer key',
+        subtitle: 'Supports numbered lines (1. A) or letter stream (ABCD...)',
+        content: TextField(
+          controller: ctrl,
+          maxLines: 6,
+          decoration: const InputDecoration(
+            hintText: '1. A\n2. C\n3. B ... or ABCDABCD...',
           ),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-            child: const Text('Apply'),
+            child: const Text('Apply keys'),
           ),
         ],
       ),
     );
+    ctrl.dispose();
     if (pasted == null || pasted.trim().isEmpty) return;
 
     final parsed = KeyParser.parse(
@@ -135,9 +126,9 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
     });
   }
 
-  Future<void> _scanKeySheet(Exam exam) async {
+  Future<void> _scanKeySheet(Exam exam, ImageSource source) async {
     try {
-      final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+      final picked = await ImagePicker().pickImage(source: source);
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
       final res = await ref
@@ -161,7 +152,7 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Read ${res.parsedKeys.length} answers from key sheet. Review and Save.',
+            'Read ${res.parsedKeys.length} answers from master key sheet. Review and save.',
           ),
         ),
       );
@@ -182,9 +173,9 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
       builder: (exam) {
         if (exam == null) {
           return Scaffold(
-            appBar: AppBar(title: const Text('Answer Key')),
+            appBar: AppBar(title: const Text('Answer key')),
             body: const EmptyStateView(
-              icon: Icons.grid_off,
+              icon: Icons.grid_off_outlined,
               title: 'Exam not found',
               subtitle: 'Unable to load answer key.',
             ),
@@ -206,158 +197,253 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
           _loadFromDb(rows, exam.questionCount, _selectedSet);
         }
 
+        final keyedCount = _localKeys.values
+            .where((v) => v.cancelled || v.options.isNotEmpty)
+            .length;
+
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Answer Key'),
+            title: const Text('Answer key'),
             actions: [
               IconButton(
-                tooltip: 'Bulk Paste (e.g. ABCD)',
-                icon: const Icon(Icons.paste),
+                tooltip: 'Bulk paste key',
+                icon: const Icon(Icons.content_paste_rounded),
                 onPressed: () => _openBulkPasteDialog(exam),
               ),
-              IconButton(
-                tooltip: 'Scan Key Sheet Photo',
-                icon: const Icon(Icons.document_scanner_outlined),
-                onPressed: () => _scanKeySheet(exam),
+              AppActionMenu<String>(
+                tooltip: 'Key actions',
+                onSelected: (action) async {
+                  if (action == 'scan_gallery') {
+                    await _scanKeySheet(exam, ImageSource.gallery);
+                  } else if (action == 'scan_camera') {
+                    await _scanKeySheet(exam, ImageSource.camera);
+                  } else if (action == 'paste') {
+                    await _openBulkPasteDialog(exam);
+                  } else if (action == 'clear') {
+                    final confirm = await showAppConfirmDialog(
+                      context: context,
+                      title: 'Clear keys',
+                      message:
+                          'Reset all ${_selectedSet == "none" ? "" : "Set $_selectedSet "}entries to blank?',
+                      confirmLabel: 'Clear',
+                      destructive: true,
+                    );
+                    if (confirm) {
+                      setState(() {
+                        _dirty = true;
+                        for (var q = 1; q <= exam.questionCount; q++) {
+                          _localKeys[q] = (options: <int>{}, cancelled: false);
+                        }
+                      });
+                    }
+                  }
+                },
+                entries: const [
+                  AppMenuEntry(
+                    value: 'scan_gallery',
+                    label: 'Scan key from photo',
+                    icon: Icons.photo_library_outlined,
+                  ),
+                  AppMenuEntry(
+                    value: 'scan_camera',
+                    label: 'Scan key from camera',
+                    icon: Icons.camera_alt_outlined,
+                  ),
+                  AppMenuEntry(
+                    value: 'paste',
+                    label: 'Paste key text',
+                    icon: Icons.content_paste_rounded,
+                  ),
+                  AppMenuEntry(
+                    value: 'clear',
+                    label: 'Clear current set',
+                    icon: Icons.delete_sweep_outlined,
+                    destructive: true,
+                  ),
+                ],
               ),
             ],
           ),
           bottomNavigationBar: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(50),
-                ),
-                onPressed: _saving ? null : () => _saveCurrentSet(exam),
-                icon: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.save),
-                label: Text(
-                  _dirty
-                      ? 'Save Set ${_selectedSet == "none" ? "" : _selectedSet} Key'
-                      : 'Saved — Tap to Recalculate',
-                ),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpace.md,
+                AppSpace.sm,
+                AppSpace.md,
+                AppSpace.sm,
+              ),
+              decoration: const BoxDecoration(
+                color: AppTheme.surface,
+                border: Border(top: BorderSide(color: AppTheme.border)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$keyedCount / ${exam.questionCount} keyed',
+                          style: AppTheme.tabular(
+                            Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        Text(
+                          _dirty ? 'Unsaved edits' : 'Synced to database',
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _saving ? null : () => _saveCurrentSet(exam),
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.save_outlined, size: 18),
+                    label: Text(_dirty ? 'Save key' : 'Recalculate'),
+                  ),
+                ],
               ),
             ),
           ),
-          body: Column(
-            children: [
-              if (exam.status == ExamStatus.approved.dbValue)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  color: Theme.of(context).colorScheme.tertiaryContainer,
-                  child: const Text(
-                    'Exam is approved. Saving key changes cancels approval and recalculates scores.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          body: ResponsiveBody(
+            child: Column(
+              children: [
+                if (exam.status == ExamStatus.approved.dbValue)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpace.md,
+                      vertical: AppSpace.xs,
+                    ),
+                    color: AppTheme.warningSoft,
+                    child: const Text(
+                      'Exam is approved. Saving changes cancels approval and updates scores.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppTheme.warning,
+                      ),
+                    ),
                   ),
-                ),
-              if (setNames.length > 1)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                  child: SegmentedButton<String>(
-                    segments: setNames
-                        .map(
-                          (s) => ButtonSegment(
-                            value: s,
-                            label: Text('Set $s'),
+                if (setNames.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpace.md,
+                      AppSpace.sm,
+                      AppSpace.md,
+                      AppSpace.xs,
+                    ),
+                    child: AppSelectField<String>(
+                      label: 'Paper set',
+                      value: _selectedSet,
+                      options: setNames
+                          .map(
+                            (s) => AppSelectOption(value: s, label: 'Set $s'),
+                          )
+                          .toList(),
+                      onChanged: (sel) {
+                        setState(() {
+                          _selectedSet = sel;
+                          _dirty = false;
+                          _loadedSetForExam = null;
+                        });
+                      },
+                    ),
+                  ),
+                Expanded(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpace.md,
+                      AppSpace.xs,
+                      AppSpace.md,
+                      AppSpace.md,
+                    ),
+                    itemCount: exam.questionCount,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSpace.xs),
+                    itemBuilder: (context, index) {
+                      final qNum = index + 1;
+                      final entry = _localKeys[qNum] ??
+                          (options: <int>{}, cancelled: false);
+                      return Card(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpace.sm,
+                            vertical: AppSpace.xs,
                           ),
-                        )
-                        .toList(),
-                    selected: {_selectedSet},
-                    onSelectionChanged: (sel) {
-                      setState(() {
-                        _selectedSet = sel.first;
-                        _dirty = false;
-                        _loadedSetForExam = null;
-                      });
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 46,
+                                child: Text(
+                                  'Q$qNum',
+                                  style: AppTheme.tabular(
+                                    Theme.of(context).textTheme.titleMedium,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Wrap(
+                                  spacing: 6,
+                                  children: List.generate(exam.optionCount, (opt) {
+                                    final selected = !entry.cancelled &&
+                                        entry.options.contains(opt);
+                                    return FilterChip(
+                                      label: Text(SheetLayout.optionLabels[opt]),
+                                      selected: selected,
+                                      onSelected: entry.cancelled
+                                          ? null
+                                          : (v) {
+                                              setState(() {
+                                                _dirty = true;
+                                                final nextOpts = Set<int>.from(
+                                                    entry.options);
+                                                if (v) {
+                                                  nextOpts.add(opt);
+                                                } else {
+                                                  nextOpts.remove(opt);
+                                                }
+                                                _localKeys[qNum] = (
+                                                  options: nextOpts,
+                                                  cancelled: false,
+                                                );
+                                              });
+                                            },
+                                    );
+                                  }),
+                                ),
+                              ),
+                              FilterChip(
+                                label: const Text('Cancel'),
+                                selected: entry.cancelled,
+                                onSelected: (v) {
+                                  setState(() {
+                                    _dirty = true;
+                                    _localKeys[qNum] = (
+                                      options: v ? <int>{} : entry.options,
+                                      cancelled: v,
+                                    );
+                                  });
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
                     },
                   ),
                 ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                  itemCount: exam.questionCount,
-                  itemBuilder: (context, index) {
-                    final qNum = index + 1;
-                    final entry = _localKeys[qNum] ??
-                        (options: <int>{}, cancelled: false);
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 42,
-                              child: Text(
-                                'Q$qNum',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: Wrap(
-                                spacing: 6,
-                                children: List.generate(exam.optionCount, (opt) {
-                                  final selected =
-                                      !entry.cancelled && entry.options.contains(opt);
-                                  return FilterChip(
-                                    label: Text(SheetLayout.optionLabels[opt]),
-                                    selected: selected,
-                                    onSelected: entry.cancelled
-                                        ? null
-                                        : (v) {
-                                            setState(() {
-                                              _dirty = true;
-                                              final nextOpts =
-                                                  Set<int>.from(entry.options);
-                                              if (v) {
-                                                nextOpts.add(opt);
-                                              } else {
-                                                nextOpts.remove(opt);
-                                              }
-                                              _localKeys[qNum] = (
-                                                options: nextOpts,
-                                                cancelled: false,
-                                              );
-                                            });
-                                          },
-                                  );
-                                }),
-                              ),
-                            ),
-                            FilterChip(
-                              label: const Text('Cancel'),
-                              selected: entry.cancelled,
-                              onSelected: (v) {
-                                setState(() {
-                                  _dirty = true;
-                                  _localKeys[qNum] = (
-                                    options: v ? <int>{} : entry.options,
-                                    cancelled: v,
-                                  );
-                                });
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },

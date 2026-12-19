@@ -10,6 +10,7 @@ import 'package:printing/printing.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/widgets/common_states.dart';
+import '../../../core/widgets/smooth_ui.dart';
 import '../../exams/presentation/exams_controller.dart';
 import 'sheets_controller.dart';
 
@@ -142,8 +143,9 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('OMR Sheet Preview & Export')),
-      body: AsyncBody<Exam?>(
+      appBar: AppBar(title: const Text('OMR sheets & PDF')),
+      body: ResponsiveBody(
+        child: AsyncBody<Exam?>(
         value: examAsync,
         builder: (exam) {
           if (exam == null) {
@@ -367,6 +369,7 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
             ],
           );
         },
+        ),
       ),
     );
   }

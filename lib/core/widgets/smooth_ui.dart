@@ -1,12 +1,11 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../constants/app_constants.dart';
 import '../theme/app_theme.dart';
 
-/// Fixed non-editable college identity card displaying the logo followed by
-/// the college name and Boyapalem, Visakhapatnam, Andhra Pradesh location.
+/// Fixed non-editable college identity header displaying the college logo,
+/// name, and location on a hairline-bordered card.
 class CollegeBrandHeader extends StatelessWidget {
   const CollegeBrandHeader({
     super.key,
@@ -17,12 +16,12 @@ class CollegeBrandHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final logoSize = compact ? 44.0 : 56.0;
+    final logoSize = compact ? 44.0 : 52.0;
     return Container(
       padding: EdgeInsets.all(compact ? AppSpace.sm : AppSpace.md),
       decoration: BoxDecoration(
         color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         border: Border.all(color: AppTheme.border),
       ),
       child: Row(
@@ -32,7 +31,7 @@ class CollegeBrandHeader extends StatelessWidget {
             height: logoSize,
             decoration: BoxDecoration(
               color: AppTheme.surfaceMuted,
-              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderRadius: BorderRadius.circular(AppRadius.sm),
               border: Border.all(color: AppTheme.border),
             ),
             clipBehavior: Clip.antiAlias,
@@ -40,7 +39,8 @@ class CollegeBrandHeader extends StatelessWidget {
               AppConstants.collegeLogoAsset,
               fit: BoxFit.contain,
               errorBuilder: (_, _, _) => const Icon(
-                CupertinoIcons.building_2_fill,
+                Icons.account_balance_outlined,
+                size: 22,
                 color: AppTheme.primary,
               ),
             ),
@@ -53,9 +53,7 @@ class CollegeBrandHeader extends StatelessWidget {
               children: [
                 Text(
                   AppConstants.collegeName,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  style: Theme.of(context).textTheme.titleMedium,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -63,18 +61,15 @@ class CollegeBrandHeader extends StatelessWidget {
                 Row(
                   children: [
                     const Icon(
-                      CupertinoIcons.location_solid,
-                      size: 13,
-                      color: AppTheme.primary,
+                      Icons.location_on_outlined,
+                      size: 14,
+                      color: AppTheme.textMuted,
                     ),
                     const SizedBox(width: AppSpace.xxs),
                     Expanded(
                       child: Text(
                         AppConstants.collegeLocation,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: AppTheme.textSecondary,
-                              fontWeight: FontWeight.w500,
-                            ),
+                        style: Theme.of(context).textTheme.bodySmall,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -90,13 +85,13 @@ class CollegeBrandHeader extends StatelessWidget {
   }
 }
 
-/// Subtle iOS-style pressable scale micro-animation with light haptic feedback.
+/// Subtle tactile scale-down on press without bouncy curves.
 class PressableScale extends StatefulWidget {
   const PressableScale({
     super.key,
     required this.child,
     this.onTap,
-    this.borderRadius = const BorderRadius.all(Radius.circular(AppRadius.lg)),
+    this.borderRadius = const BorderRadius.all(Radius.circular(AppRadius.md)),
   });
 
   final Widget child;
@@ -114,9 +109,12 @@ class _PressableScaleState extends State<PressableScale> {
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTapDown: widget.onTap == null ? null : (_) => setState(() => _pressed = true),
-      onTapUp: widget.onTap == null ? null : (_) => setState(() => _pressed = false),
-      onTapCancel: widget.onTap == null ? null : () => setState(() => _pressed = false),
+      onTapDown:
+          widget.onTap == null ? null : (_) => setState(() => _pressed = true),
+      onTapUp:
+          widget.onTap == null ? null : (_) => setState(() => _pressed = false),
+      onTapCancel:
+          widget.onTap == null ? null : () => setState(() => _pressed = false),
       onTap: widget.onTap == null
           ? null
           : () {
@@ -124,16 +122,16 @@ class _PressableScaleState extends State<PressableScale> {
               widget.onTap!();
             },
       child: AnimatedScale(
-        scale: _pressed ? 0.975 : 1.0,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOutCubic,
+        scale: _pressed ? 0.98 : 1.0,
+        duration: AppTheme.fastDuration,
+        curve: AppTheme.easeCurve,
         child: widget.child,
       ),
     );
   }
 }
 
-/// Smooth iOS-style loading indicator with optional descriptive label.
+/// Clean neutral loading indicator using the single design curve.
 class SmoothLoadingView extends StatelessWidget {
   const SmoothLoadingView({
     super.key,
@@ -150,7 +148,14 @@ class SmoothLoadingView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const CupertinoActivityIndicator(radius: 14),
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: AppTheme.primary,
+              ),
+            ),
             if (label != null) ...[
               const SizedBox(height: AppSpace.sm),
               Text(
@@ -171,7 +176,7 @@ class ResponsiveBody extends StatelessWidget {
   const ResponsiveBody({
     super.key,
     required this.child,
-    this.maxWidth = 760,
+    this.maxWidth = 840,
   });
 
   final Widget child;
@@ -189,7 +194,7 @@ class ResponsiveBody extends StatelessWidget {
   }
 }
 
-/// Clean 4pt-grid section header.
+/// Clean 4pt-grid section header in sentence case.
 class SectionHeader extends StatelessWidget {
   const SectionHeader({
     super.key,
@@ -209,9 +214,7 @@ class SectionHeader extends StatelessWidget {
         children: [
           Text(
             title,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+            style: Theme.of(context).textTheme.titleLarge,
           ),
           ?trailing,
         ],

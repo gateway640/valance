@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/smooth_ui.dart';
 import '../domain/student_import_parser.dart';
 import 'students_controller.dart';
@@ -82,7 +82,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
     setState(() {
       _error = null;
       _busy = true;
-      _busyLabel = 'Reading & validating student sheet...';
+      _busyLabel = 'Reading & validating student sheet';
     });
     try {
       final picked = await FilePicker.pickFile(
@@ -95,7 +95,6 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
       }
 
       final bytes = await picked.readAsBytes();
-
       final ext = p.extension(picked.name).toLowerCase();
       final parsed = ext == '.xlsx'
           ? StudentImportParser.parseXlsxBytes(bytes)
@@ -105,7 +104,8 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
         throw StateError('File is empty or has no student rows');
       }
 
-      final mapping = Map<StudentImportField, int?>.from(parsed.suggestedMapping);
+      final mapping =
+          Map<StudentImportField, int?>.from(parsed.suggestedMapping);
       final preview = StudentImportParser.validate(
         file: parsed,
         mapping: mapping,
@@ -140,7 +140,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
       setState(() {
         _error = null;
         _busy = true;
-        _busyLabel = 'Extracting student photos from ZIP...';
+        _busyLabel = 'Extracting student photos from ZIP';
       });
       final bytes = await picked.readAsBytes();
       final extracted = await ref
@@ -182,7 +182,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
     setState(() {
       _error = null;
       _busy = true;
-      _busyLabel = 'Uploading ${preview.validRows.length} students...';
+      _busyLabel = 'Importing ${preview.validRows.length} students';
     });
     try {
       final summary = await ref
@@ -205,15 +205,14 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final preview = _preview;
 
     return Dialog.fullscreen(
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Import Students'),
+          title: const Text('Import students'),
           leading: IconButton(
-            icon: const Icon(CupertinoIcons.xmark),
+            icon: const Icon(Icons.close_rounded),
             onPressed: _busy ? null : () => Navigator.of(context).pop(),
           ),
           actions: [
@@ -223,14 +222,18 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                 child: FilledButton.icon(
                   onPressed: _busy ? null : _confirmImport,
                   icon: _busy
-                      ? const CupertinoActivityIndicator(
-                          radius: 9,
-                          color: Colors.white,
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
-                      : const Icon(CupertinoIcons.check_mark, size: 18),
+                      : const Icon(Icons.check_rounded, size: 17),
                   label: Text(
                     _busy
-                        ? 'Uploading...'
+                        ? 'Importing'
                         : 'Import ${preview.validRows.length}',
                   ),
                 ),
@@ -242,15 +245,15 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
             padding: const EdgeInsets.all(AppSpace.md),
             children: [
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
+                duration: AppTheme.midDuration,
                 child: _busy
                     ? Container(
                         key: const ValueKey('busy-banner'),
                         margin: const EdgeInsets.only(bottom: AppSpace.sm),
                         padding: const EdgeInsets.all(AppSpace.md),
                         decoration: BoxDecoration(
-                          color: AppTheme.primary.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(AppRadius.lg),
+                          color: AppTheme.primarySoft,
+                          borderRadius: BorderRadius.circular(AppRadius.md),
                           border: Border.all(
                             color: AppTheme.primary.withValues(alpha: 0.2),
                           ),
@@ -260,29 +263,30 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                           children: [
                             Row(
                               children: [
-                                const CupertinoActivityIndicator(radius: 10),
+                                const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppTheme.primary,
+                                  ),
+                                ),
                                 const SizedBox(width: AppSpace.sm),
                                 Expanded(
                                   child: Text(
                                     _busyLabel.isEmpty
-                                        ? 'Processing students...'
+                                        ? 'Processing students'
                                         : _busyLabel,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium
-                                        ?.copyWith(fontSize: 14.5),
+                                    style:
+                                        Theme.of(context).textTheme.titleMedium,
                                   ),
                                 ),
                               ],
                             ),
                             const SizedBox(height: AppSpace.sm),
-                            ClipRRect(
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.pill),
-                              child: const LinearProgressIndicator(
-                                minHeight: 6,
-                                color: AppTheme.primary,
-                              ),
+                            const LinearProgressIndicator(
+                              minHeight: 4,
+                              color: AppTheme.primary,
                             ),
                           ],
                         ),
@@ -296,12 +300,12 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '1. File & Template',
+                        '1. File & template',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: AppSpace.xxs),
                       Text(
-                        'Accepts .csv or .xlsx. Keep PIN and parent mobile formatted as text.',
+                        'Accepts .csv or .xlsx. Format PIN and mobile columns as plain text.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: AppSpace.sm),
@@ -311,27 +315,37 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                         children: [
                           FilledButton.icon(
                             onPressed: _busy ? null : _pickTabularFile,
-                            icon: const Icon(CupertinoIcons.cloud_upload, size: 18),
+                            icon: const Icon(
+                              Icons.upload_file_outlined,
+                              size: 17,
+                            ),
                             label: Text(_fileName ?? 'Choose CSV / Excel'),
                           ),
                           OutlinedButton.icon(
                             onPressed: _busy ? null : _pickPhotoZip,
-                            icon: const Icon(CupertinoIcons.folder, size: 18),
+                            icon: const Icon(Icons.folder_zip_outlined, size: 17),
                             label: Text(
                               _zipName == null
-                                  ? 'Optional Photos ZIP'
+                                  ? 'Optional photos ZIP'
                                   : '$_zipName (${_extractedPhotos.length})',
                             ),
                           ),
                           TextButton.icon(
-                            onPressed: _busy ? null : () => _downloadTemplate(xlsx: false),
-                            icon: const Icon(CupertinoIcons.arrow_down_doc, size: 17),
-                            label: const Text('CSV Template'),
+                            onPressed: _busy
+                                ? null
+                                : () => _downloadTemplate(xlsx: false),
+                            icon: const Icon(Icons.download_outlined, size: 17),
+                            label: const Text('CSV template'),
                           ),
                           TextButton.icon(
-                            onPressed: _busy ? null : () => _downloadTemplate(xlsx: true),
-                            icon: const Icon(CupertinoIcons.table, size: 17),
-                            label: const Text('Excel Template'),
+                            onPressed: _busy
+                                ? null
+                                : () => _downloadTemplate(xlsx: true),
+                            icon: const Icon(
+                              Icons.table_chart_outlined,
+                              size: 17,
+                            ),
+                            label: const Text('Excel template'),
                           ),
                         ],
                       ),
@@ -342,198 +356,211 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpace.sm),
-                  child: Card(
-                    color: cs.errorContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpace.sm),
-                      child: Row(
-                        children: [
-                          Icon(
-                            CupertinoIcons.exclamationmark_circle_fill,
-                            color: cs.onErrorContainer,
-                            size: 20,
-                          ),
-                          const SizedBox(width: AppSpace.xs),
-                          Expanded(
-                            child: Text(
-                              _error!,
-                              style: TextStyle(color: cs.onErrorContainer),
-                            ),
-                          ),
-                          IconButton(
-                            icon: Icon(
-                              CupertinoIcons.xmark,
-                              size: 16,
-                              color: cs.onErrorContainer,
-                            ),
-                            onPressed: () => setState(() => _error = null),
-                          ),
-                        ],
+                  child: Container(
+                    padding: const EdgeInsets.all(AppSpace.sm),
+                    decoration: BoxDecoration(
+                      color: AppTheme.dangerSoft,
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                      border: Border.all(
+                        color: AppTheme.danger.withValues(alpha: 0.25),
                       ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          color: AppTheme.danger,
+                          size: 18,
+                        ),
+                        const SizedBox(width: AppSpace.xs),
+                        Expanded(
+                          child: Text(
+                            _error!,
+                            style: const TextStyle(color: AppTheme.danger),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: AppTheme.danger,
+                          ),
+                          onPressed: () => setState(() => _error = null),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-            if (_parsedFile != null) ...[
-              const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '2. Column Mapping',
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: StudentImportField.values.map((field) {
-                          return SizedBox(
-                            width: 220,
-                            child: DropdownButtonFormField<int?>(
-                              initialValue: _mapping[field],
-                              decoration: InputDecoration(
-                                labelText:
-                                    field.required ? '${field.label} *' : field.label,
-                                border: const OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              items: [
-                                const DropdownMenuItem<int?>(
-                                  value: null,
-                                  child: Text('— Not mapped —'),
-                                ),
-                                for (var i = 0; i < _parsedFile!.headers.length; i++)
-                                  DropdownMenuItem<int?>(
-                                    value: i,
-                                    child: Text(
-                                      _parsedFile!.headers[i],
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+              if (_parsedFile != null) ...[
+                const SizedBox(height: AppSpace.sm),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpace.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '2. Column mapping',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: AppSpace.sm),
+                        Wrap(
+                          spacing: AppSpace.sm,
+                          runSpacing: AppSpace.sm,
+                          children: StudentImportField.values.map((field) {
+                            return SizedBox(
+                              width: 220,
+                              child: AppSelectField<int?>(
+                                label: field.required
+                                    ? '${field.label} *'
+                                    : field.label,
+                                value: _mapping[field],
+                                compact: true,
+                                options: [
+                                  const AppSelectOption<int?>(
+                                    value: null,
+                                    label: 'Not mapped',
                                   ),
-                              ],
-                              onChanged: (v) => _updateMapping(field, v),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ],
+                                  for (var i = 0;
+                                      i < _parsedFile!.headers.length;
+                                      i++)
+                                    AppSelectOption<int?>(
+                                      value: i,
+                                      label: _parsedFile!.headers[i],
+                                    ),
+                                ],
+                                onChanged: (v) => _updateMapping(field, v),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
-            if (preview != null) ...[
-              const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            '3. Validation Preview',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                          const Spacer(),
-                          Chip(
-                            label: Text('Valid: ${preview.validRows.length}'),
-                            backgroundColor: Colors.green.shade100,
-                          ),
-                          const SizedBox(width: 8),
-                          Chip(
-                            label: Text('Errors: ${preview.invalidRows.length}'),
-                            backgroundColor: preview.invalidRows.isEmpty
-                                ? cs.surfaceContainerHighest
-                                : cs.errorContainer,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      if (preview.invalidRows.isNotEmpty)
-                        Text(
-                          'Rows with errors will be skipped. Only valid rows are imported.',
-                          style: TextStyle(color: cs.error, fontSize: 13),
+              ],
+              if (preview != null) ...[
+                const SizedBox(height: AppSpace.sm),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpace.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              '3. Validation preview',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const Spacer(),
+                            AppStatusTag(
+                              label: 'Valid: ${preview.validRows.length}',
+                              foreground: AppTheme.emerald,
+                              background: AppTheme.emeraldSoft,
+                            ),
+                            const SizedBox(width: AppSpace.xs),
+                            AppStatusTag(
+                              label: 'Errors: ${preview.invalidRows.length}',
+                              foreground: preview.invalidRows.isEmpty
+                                  ? AppTheme.textSecondary
+                                  : AppTheme.danger,
+                              background: preview.invalidRows.isEmpty
+                                  ? AppTheme.surfaceMuted
+                                  : AppTheme.dangerSoft,
+                            ),
+                          ],
                         ),
-                      const SizedBox(height: 10),
-                      ...preview.rows.take(150).map((r) {
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
-                            color: r.isValid
-                                ? cs.surfaceContainerLowest
-                                : cs.errorContainer.withValues(alpha: 0.45),
-                            border: Border.all(
-                              color: r.isValid ? cs.outlineVariant : cs.error,
+                        const SizedBox(height: AppSpace.xs),
+                        if (preview.invalidRows.isNotEmpty)
+                          Text(
+                            'Rows with errors will be skipped. Only valid rows are imported.',
+                            style: const TextStyle(
+                              color: AppTheme.danger,
+                              fontSize: 13,
                             ),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    r.isValid
-                                        ? Icons.check_circle_outline
-                                        : Icons.error_outline,
-                                    size: 18,
-                                    color: r.isValid ? Colors.green : cs.error,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Row ${r.rowNumber}: ${r.pin.isEmpty ? "(no PIN)" : r.pin} • ${r.name.isEmpty ? "(no name)" : r.name}',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
+                        const SizedBox(height: AppSpace.sm),
+                        ...preview.rows.take(150).map((r) {
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: AppSpace.xs),
+                            padding: const EdgeInsets.all(AppSpace.sm),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
+                              color: r.isValid
+                                  ? AppTheme.canvas
+                                  : AppTheme.dangerSoft,
+                              border: Border.all(
+                                color: r.isValid
+                                    ? AppTheme.border
+                                    : AppTheme.danger.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      r.isValid
+                                          ? Icons.check_circle_outline_rounded
+                                          : Icons.error_outline_rounded,
+                                      size: 17,
+                                      color: r.isValid
+                                          ? AppTheme.emerald
+                                          : AppTheme.danger,
+                                    ),
+                                    const SizedBox(width: AppSpace.xs),
+                                    Expanded(
+                                      child: Text(
+                                        'Row ${r.rowNumber}: ${r.pin.isEmpty ? "(no PIN)" : r.pin} • ${r.name.isEmpty ? "(no name)" : r.name}',
+                                        style: AppTheme.tabular(
+                                          const TextStyle(
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  if (r.consent)
-                                    const Icon(Icons.chat_outlined, size: 16),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Year ${r.year.isEmpty ? "-" : r.year} • ${r.branch.isEmpty ? "-" : r.branch} • Sec ${r.classSection.isEmpty ? "-" : r.classSection} • Phone: ${r.parentPhone.isEmpty ? "-" : r.parentPhone}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                              if (!r.isValid) ...[
+                                    if (r.consent)
+                                      const Icon(
+                                        Icons.chat_outlined,
+                                        size: 15,
+                                        color: AppTheme.textMuted,
+                                      ),
+                                  ],
+                                ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  r.errors.join(' · '),
-                                  style: TextStyle(
-                                    color: cs.error,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                  'Year ${r.year.isEmpty ? "-" : r.year} • ${r.branch.isEmpty ? "-" : r.branch} • Sec ${r.classSection.isEmpty ? "-" : r.classSection} • Phone: ${r.parentPhone.isEmpty ? "-" : r.parentPhone}',
+                                  style: Theme.of(context).textTheme.bodySmall,
                                 ),
+                                if (!r.isValid) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    r.errors.join(' · '),
+                                    style: const TextStyle(
+                                      color: AppTheme.danger,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
                               ],
-                            ],
+                            ),
+                          );
+                        }),
+                        if (preview.rows.length > 150)
+                          Text(
+                            'Showing first 150 of ${preview.rows.length} rows.',
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
-                        );
-                      }),
-                      if (preview.rows.length > 150)
-                        Text(
-                          'Showing first 150 of ${preview.rows.length} rows.',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
-          ],
-        ),
+          ),
         ),
       ),
     );
