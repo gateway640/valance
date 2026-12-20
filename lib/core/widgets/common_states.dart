@@ -66,13 +66,13 @@ class EmptyStateView extends StatelessWidget {
               width: 68,
               height: 68,
               decoration: BoxDecoration(
-                color: AppTheme.primarySoft,
+                color: AppTheme.limeSoft,
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: AppTheme.primary.withValues(alpha: 0.16),
+                  color: AppTheme.lime.withValues(alpha: 0.25),
                 ),
               ),
-              child: Icon(icon, size: 28, color: AppTheme.primary),
+              child: Icon(icon, size: 28, color: AppTheme.textPrimary),
             ),
             const SizedBox(height: AppSpace.md),
             Text(
@@ -171,9 +171,9 @@ class ExamStatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final (bg, fg) = switch (status) {
       ExamStatus.draft => (AppTheme.surfaceMuted, AppTheme.textSecondary),
-      ExamStatus.sheetsGenerated => (AppTheme.primarySoft, AppTheme.primary),
+      ExamStatus.sheetsGenerated => (AppTheme.indigoSoft, AppTheme.indigo),
       ExamStatus.scanning => (AppTheme.warningSoft, AppTheme.warning),
-      ExamStatus.approved => (AppTheme.emeraldSoft, const Color(0xFF15803D)),
+      ExamStatus.approved => (AppTheme.limeSoft, const Color(0xFF365314)),
     };
     return AppStatusTag(
       label: status.label,

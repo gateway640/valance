@@ -1646,7 +1646,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen>
                         child: FilledButton.icon(
                           style: FilledButton.styleFrom(
                             shape: const StadiumBorder(),
-                            backgroundColor: AppTheme.primary,
+                            backgroundColor: AppTheme.lime,
                             foregroundColor: Colors.white,
                             minimumSize: const Size.fromHeight(48),
                           ),
@@ -1907,10 +1907,10 @@ class _CroppedReviewBody extends StatelessWidget {
                             vertical: 5,
                           ),
                           decoration: BoxDecoration(
-                            color: AppTheme.primarySoft,
+                            color: AppTheme.indigoSoft,
                             borderRadius: BorderRadius.circular(AppRadius.pill),
                             border: Border.all(
-                              color: AppTheme.primary.withValues(alpha: 0.25),
+                              color: AppTheme.indigo.withValues(alpha: 0.25),
                             ),
                           ),
                           child: Row(
@@ -1919,7 +1919,7 @@ class _CroppedReviewBody extends StatelessWidget {
                               Text(
                                 'Set ${review.setName}',
                                 style: const TextStyle(
-                                  color: AppTheme.primary,
+                                  color: AppTheme.indigo,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -1928,7 +1928,7 @@ class _CroppedReviewBody extends StatelessWidget {
                               const Icon(
                                 LucideIcons.chevronDown,
                                 size: 15,
-                                color: AppTheme.primary,
+                                color: AppTheme.indigo,
                               ),
                             ],
                           ),
@@ -1945,7 +1945,7 @@ class _CroppedReviewBody extends StatelessWidget {
                       icon: Icon(
                         LucideIcons.activity,
                         color: showDebugOverlay
-                            ? AppTheme.primary
+                            ? AppTheme.lime
                             : AppTheme.textSecondary,
                       ),
                       onPressed: onToggleDebug,
@@ -2020,7 +2020,7 @@ class _CroppedReviewBody extends StatelessWidget {
                           height: 24,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.2,
-                            color: AppTheme.primary,
+                            color: AppTheme.lime,
                           ),
                         ),
                       ),

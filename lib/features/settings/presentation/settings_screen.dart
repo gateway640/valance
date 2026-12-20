@@ -10,6 +10,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/smooth_ui.dart';
 import '../../exams/presentation/exam_share_dialogs.dart';
+import '../../question_papers/data/openrouter_service.dart';
+import '../../question_papers/presentation/question_papers_controller.dart';
 import 'settings_controller.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -21,11 +23,18 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _templateCtrl = TextEditingController();
+  final _apiKeyCtrl = TextEditingController();
+  final _modelCtrl = TextEditingController();
   bool _templateLoaded = false;
+  bool _aiLoaded = false;
+  bool _obscureKey = true;
+  bool _testingAi = false;
 
   @override
   void dispose() {
     _templateCtrl.dispose();
+    _apiKeyCtrl.dispose();
+    _modelCtrl.dispose();
     super.dispose();
   }
 
@@ -229,12 +238,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final templateAsync = ref.watch(whatsAppTemplateProvider);
+    final aiConfigAsync = ref.watch(openRouterConfigProvider);
     final lockAsync = ref.watch(appLockConfigProvider);
     final settingsState = ref.watch(settingsControllerProvider);
 
     if (!_templateLoaded && templateAsync.value != null) {
       _templateLoaded = true;
       _templateCtrl.text = templateAsync.value!;
+    }
+    if (!_aiLoaded && aiConfigAsync.value != null) {
+      _aiLoaded = true;
+      _apiKeyCtrl.text = aiConfigAsync.value!.apiKey;
+      _modelCtrl.text = aiConfigAsync.value!.model;
     }
 
     return Scaffold(
@@ -264,8 +279,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       children: [
                         const AppIconBadge(
                           icon: LucideIcons.packagePlus,
-                          color: AppTheme.emerald,
-                          background: AppTheme.emeraldSoft,
+                          color: Color(0xFF365314),
+                          background: AppTheme.limeSoft,
                           size: 36,
                           iconSize: 17,
                         ),
@@ -298,6 +313,200 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: AppSpace.sm),
 
+            // OpenRouter AI Question Paper Generator config
+            AppCard(
+              radius: AppRadius.md,
+              padding: const EdgeInsets.all(AppSpace.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const AppIconBadge(
+                        icon: LucideIcons.sparkles,
+                        color: Color(0xFF365314),
+                        background: AppTheme.limeSoft,
+                        size: 36,
+                        iconSize: 17,
+                      ),
+                      const SizedBox(width: AppSpace.sm),
+                      Expanded(
+                        child: Text(
+                          'OpenRouter AI (Question Papers)',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpace.xs),
+                  Text(
+                    'Used by EAMCET MCQ Question Paper generation. Compatible with OpenRouter chat/completions models.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  Consumer(
+                    builder: (context, ref, _) {
+                      final hasKey =
+                          aiConfigAsync.value?.apiKey.trim().isNotEmpty ??
+                              false;
+                      final quotaAsync = ref.watch(openRouterQuotaProvider);
+                      return Padding(
+                        padding: const EdgeInsets.only(top: AppSpace.xs),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: AppStatusTag(
+                                label: !hasKey
+                                    ? 'No API key set — add your OpenRouter key'
+                                    : quotaAsync.when(
+                                        data: (q) =>
+                                            q?.summaryLabel ??
+                                            'OpenRouter key configured',
+                                        loading: () => 'Checking key quota…',
+                                        error: (_, _) => 'Key configured',
+                                      ),
+                                foreground: !hasKey
+                                    ? AppTheme.warning
+                                    : const Color(0xFF365314),
+                                background: !hasKey
+                                    ? AppTheme.warningSoft
+                                    : AppTheme.limeSoft,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Refresh quota',
+                              icon: const Icon(LucideIcons.refreshCw, size: 16),
+                              onPressed: hasKey
+                                  ? () => ref.invalidate(openRouterQuotaProvider)
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  TextField(
+                    controller: _apiKeyCtrl,
+                    obscureText: _obscureKey,
+                    decoration: InputDecoration(
+                      labelText: 'OpenRouter API key',
+                      suffixIcon: IconButton(
+                        tooltip: _obscureKey ? 'Show key' : 'Hide key',
+                        icon: Icon(
+                          _obscureKey ? LucideIcons.info : LucideIcons.check,
+                          size: 17,
+                        ),
+                        onPressed: () =>
+                            setState(() => _obscureKey = !_obscureKey),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.xs),
+                  TextField(
+                    controller: _modelCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Model slug',
+                      hintText: OpenRouterSettingsService.defaultModel,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.xs),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final preset
+                          in OpenRouterSettingsService.recommendedFreeModels)
+                        ActionChip(
+                          label: Text(preset.id),
+                          onPressed: () =>
+                              setState(() => _modelCtrl.text = preset.id),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  Wrap(
+                    spacing: AppSpace.xs,
+                    runSpacing: AppSpace.xs,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () async {
+                          await OpenRouterSettingsService.save(
+                            apiKey: _apiKeyCtrl.text,
+                            model: _modelCtrl.text,
+                          );
+                          ref.invalidate(openRouterConfigProvider);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('OpenRouter AI settings saved'),
+                            ),
+                          );
+                        },
+                        icon: const Icon(LucideIcons.save, size: 17),
+                        label: const Text('Save AI config'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _testingAi
+                            ? null
+                            : () async {
+                                setState(() => _testingAi = true);
+                                try {
+                                  final reply = await ref
+                                      .read(openRouterServiceProvider)
+                                      .testConnection(
+                                        config: OpenRouterConfig(
+                                          apiKey: _apiKeyCtrl.text.trim(),
+                                          model: _modelCtrl.text.trim(),
+                                        ),
+                                      );
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Connected cleanly: $reply'),
+                                    ),
+                                  );
+                                } catch (e) {
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('$e')),
+                                  );
+                                } finally {
+                                  if (mounted) setState(() => _testingAi = false);
+                                }
+                              },
+                        icon: _testingAi
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(LucideIcons.zap, size: 16),
+                        label: const Text('Test connection'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () async {
+                          await OpenRouterSettingsService.resetDefaults();
+                          _apiKeyCtrl.text =
+                              OpenRouterSettingsService.defaultApiKey;
+                          _modelCtrl.text =
+                              OpenRouterSettingsService.defaultModel;
+                          ref.invalidate(openRouterConfigProvider);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Reset to default OpenRouter config'),
+                            ),
+                          );
+                        },
+                        child: const Text('Reset default'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpace.sm),
+
             // WhatsApp Template
             Container(
               decoration: AppTheme.cardDecoration(radius: AppRadius.md),
@@ -310,6 +519,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       children: [
                         const AppIconBadge(
                           icon: LucideIcons.messageCircle,
+                          color: AppTheme.indigo,
+                          background: AppTheme.indigoSoft,
                           size: 36,
                           iconSize: 17,
                         ),
@@ -402,8 +613,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       children: [
                         const AppIconBadge(
                           icon: LucideIcons.lock,
-                          color: AppTheme.indigo,
-                          background: AppTheme.indigoSoft,
+                          color: AppTheme.textPrimary,
+                          background: AppTheme.surfaceMuted,
                           size: 36,
                           iconSize: 17,
                         ),
@@ -473,6 +684,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       children: [
                         const AppIconBadge(
                           icon: LucideIcons.shieldCheck,
+                          color: Color(0xFF365314),
+                          background: AppTheme.limeSoft,
                           size: 36,
                           iconSize: 17,
                         ),

@@ -11,6 +11,8 @@ import '../../../core/utils/money_marks.dart';
 import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/common_states.dart';
 import '../../../core/widgets/smooth_ui.dart';
+import '../../question_papers/domain/question_paper_models.dart';
+import '../../question_papers/presentation/question_papers_controller.dart';
 import '../../students/presentation/students_controller.dart';
 import '../data/exam_repository.dart';
 import 'exams_controller.dart';
@@ -18,7 +20,9 @@ import 'exams_controller.dart';
 /// Focused EAMCET exam creator (`160 questions × 4 options A–D`) with direct
 /// student selection and single-tap sheet creation.
 class CreateExamScreen extends ConsumerStatefulWidget {
-  const CreateExamScreen({super.key});
+  const CreateExamScreen({super.key, this.initialPaperId});
+
+  final String? initialPaperId;
 
   @override
   ConsumerState<CreateExamScreen> createState() => _CreateExamScreenState();
@@ -48,6 +52,7 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
   String? _filterSection;
   final Set<int> _selectedStudentIds = {};
   bool _initializedStudents = false;
+  bool _initializedFromPaper = false;
   bool _submitting = false;
 
   @override
@@ -94,6 +99,52 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
 
     setState(() => _submitting = true);
     try {
+      final linkedPaper = widget.initialPaperId == null
+          ? null
+          : ref.read(questionPaperProvider(widget.initialPaperId!)).value;
+
+      List<ExamSectionInput> buildSections() {
+        if (linkedPaper == null || linkedPaper.sectionPlan.isEmpty) {
+          return [
+            ExamSectionInput(
+              name: 'EAMCET',
+              fromQ: 1,
+              toQ: _eamcetQuestions,
+              marksCorrectHundredths: pos,
+              marksNegativeHundredths: neg,
+            ),
+          ];
+        }
+        final list = <ExamSectionInput>[];
+        var cursor = 1;
+        for (final sec in linkedPaper.sectionPlan) {
+          if (cursor > _eamcetQuestions) break;
+          final end = (cursor + sec.targetCount - 1).clamp(cursor, _eamcetQuestions);
+          list.add(
+            ExamSectionInput(
+              name: sec.name,
+              fromQ: cursor,
+              toQ: end,
+              marksCorrectHundredths: pos,
+              marksNegativeHundredths: neg,
+            ),
+          );
+          cursor = end + 1;
+        }
+        if (cursor <= _eamcetQuestions) {
+          list.add(
+            ExamSectionInput(
+              name: 'General',
+              fromQ: cursor,
+              toQ: _eamcetQuestions,
+              marksCorrectHundredths: pos,
+              marksNegativeHundredths: neg,
+            ),
+          );
+        }
+        return list;
+      }
+
       final examId = await ref.read(examsControllerProvider.notifier).createExam(
         name: _nameCtrl.text,
         type: _eamcetType,
@@ -104,18 +155,17 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
         setCount: _eamcetSetCount,
         codeType: _codeType,
         includePhoto: _includePhoto,
-        sections: [
-          ExamSectionInput(
-            name: 'EAMCET',
-            fromQ: 1,
-            toQ: _eamcetQuestions,
-            marksCorrectHundredths: pos,
-            marksNegativeHundredths: neg,
-          ),
-        ],
+        sections: buildSections(),
         students: selected,
         roomByStudentId: roomMap,
       );
+
+      if (linkedPaper != null && linkedPaper.questions.isNotEmpty) {
+        await ref
+            .read(questionPaperControllerProvider.notifier)
+            .syncAnswerKeyToExam(paper: linkedPaper, examId: examId);
+      }
+
       if (!mounted) return;
       context.go('/exams/$examId/sheets');
     } catch (e) {
@@ -130,6 +180,22 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
   @override
   Widget build(BuildContext context) {
     final studentsAsync = ref.watch(studentsStreamProvider);
+    final EamcetQuestionPaper? initialPaper = widget.initialPaperId == null
+        ? null
+        : ref.watch(questionPaperProvider(widget.initialPaperId!)).value;
+    if (initialPaper != null && !_initializedFromPaper) {
+      _initializedFromPaper = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          if (_nameCtrl.text.trim().isEmpty) {
+            _nameCtrl.text = initialPaper.title;
+          }
+          _subjectCtrl.text = initialPaper.stream;
+        });
+      });
+    }
+
     final allStudents = studentsAsync.value ?? const <Student>[];
     if (!_initializedStudents && allStudents.isNotEmpty) {
       _initializedStudents = true;
@@ -218,6 +284,8 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
                       children: [
                         const AppIconBadge(
                           icon: LucideIcons.fileText,
+                          color: Color(0xFF365314),
+                          background: AppTheme.limeSoft,
                           size: 36,
                           iconSize: 17,
                         ),
@@ -230,8 +298,8 @@ class _CreateExamScreenState extends ConsumerState<CreateExamScreen> {
                         ),
                         const AppStatusTag(
                           label: 'EAMCET · 160Q · A–D',
-                          foreground: AppTheme.primary,
-                          background: AppTheme.primarySoft,
+                          foreground: AppTheme.indigo,
+                          background: AppTheme.indigoSoft,
                         ),
                       ],
                     ),

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -14,6 +15,8 @@ import '../../../core/widgets/common_states.dart';
 import '../../../core/widgets/smooth_ui.dart';
 import '../../../grading/key_parser.dart';
 import '../../exams/presentation/exams_controller.dart';
+import '../../question_papers/domain/question_paper_models.dart';
+import '../../question_papers/presentation/question_papers_controller.dart';
 import '../domain/scan_pipeline_models.dart';
 import 'scanner_controller.dart';
 
@@ -165,6 +168,88 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
     }
   }
 
+  Future<void> _importFromAiPaper(Exam exam) async {
+    final papers = await ref.read(questionPaperRepositoryProvider).listAll();
+    final withQuestions =
+        papers.where((p) => p.questions.isNotEmpty).toList();
+    if (!mounted) return;
+
+    if (withQuestions.isEmpty) {
+      context.push('/question-papers/new?examId=${exam.id}');
+      return;
+    }
+
+    final chosen = await showModalBottomSheet<EamcetQuestionPaper>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.md,
+            0,
+            AppSpace.md,
+            AppSpace.md,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Load key from AI Question Paper',
+                style: Theme.of(ctx).textTheme.titleLarge,
+              ),
+              const SizedBox(height: AppSpace.sm),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: withQuestions.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: AppSpace.xs),
+                  itemBuilder: (_, i) {
+                    final p = withQuestions[i];
+                    return AppCard(
+                      elevated: false,
+                      child: ListTile(
+                        leading: const AppIconBadge(
+                          icon: LucideIcons.sparkles,
+                          color: Color(0xFF365314),
+                          background: AppTheme.limeSoft,
+                          size: 38,
+                          iconSize: 18,
+                        ),
+                        title: Text(p.title),
+                        subtitle: Text(
+                          'EAMCET ${p.stream} • ${p.questions.length} MCQs',
+                        ),
+                        onTap: () => Navigator.of(ctx).pop(p),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (chosen == null || !mounted) return;
+    final limit = chosen.questions.length < exam.questionCount
+        ? chosen.questions.length
+        : exam.questionCount;
+    setState(() {
+      _dirty = true;
+      for (var i = 0; i < limit; i++) {
+        final opt = chosen.questions[i].correctIndex.clamp(0, exam.optionCount - 1);
+        _localKeys[i + 1] = (options: {opt}, cancelled: false);
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Loaded $limit keys from "${chosen.title}". Tap Save Key to apply.'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final examAsync = ref.watch(examStreamProvider(widget.examId));
@@ -214,7 +299,9 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
               AppActionMenu<String>(
                 tooltip: 'Key actions',
                 onSelected: (action) async {
-                  if (action == 'scan_gallery') {
+                  if (action == 'ai_paper') {
+                    await _importFromAiPaper(exam);
+                  } else if (action == 'scan_gallery') {
                     await _scanKeySheet(exam, ImageSource.gallery);
                   } else if (action == 'scan_camera') {
                     await _scanKeySheet(exam, ImageSource.camera);
@@ -240,6 +327,11 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
                   }
                 },
                 entries: const [
+                  AppMenuEntry(
+                    value: 'ai_paper',
+                    label: 'Load from AI Question Paper',
+                    icon: LucideIcons.sparkles,
+                  ),
                   AppMenuEntry(
                     value: 'scan_gallery',
                     label: 'Scan key from photo',
@@ -409,14 +501,15 @@ class _AnswerKeyScreenState extends ConsumerState<AnswerKeyScreen> {
                                               ? FontWeight.w600
                                               : FontWeight.w500,
                                           color: selected
-                                              ? AppTheme.primary
+                                              ? const Color(0xFF365314)
                                               : AppTheme.textPrimary,
                                         ),
                                       ),
+                                      selectedColor: AppTheme.limeSoft,
                                       side: selected
                                           ? BorderSide(
-                                              color: AppTheme.primary
-                                                  .withValues(alpha: 0.35),
+                                              color: AppTheme.lime
+                                                  .withValues(alpha: 0.45),
                                             )
                                           : null,
                                       selected: selected,

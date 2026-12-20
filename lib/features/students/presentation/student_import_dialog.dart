@@ -253,10 +253,10 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                         margin: const EdgeInsets.only(bottom: AppSpace.sm),
                         padding: const EdgeInsets.all(AppSpace.md),
                         decoration: BoxDecoration(
-                          color: AppTheme.primarySoft,
+                          color: AppTheme.limeSoft,
                           borderRadius: BorderRadius.circular(AppRadius.md),
                           border: Border.all(
-                            color: AppTheme.primary.withValues(alpha: 0.2),
+                            color: AppTheme.lime.withValues(alpha: 0.3),
                           ),
                         ),
                         child: Column(
@@ -269,7 +269,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                                   height: 16,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: AppTheme.primary,
+                                    color: AppTheme.lime,
                                   ),
                                 ),
                                 const SizedBox(width: AppSpace.sm),
@@ -287,7 +287,7 @@ class _StudentImportDialogState extends ConsumerState<StudentImportDialog> {
                             const SizedBox(height: AppSpace.sm),
                             const LinearProgressIndicator(
                               minHeight: 4,
-                              color: AppTheme.primary,
+                              color: AppTheme.lime,
                             ),
                           ],
                         ),

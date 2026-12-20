@@ -12,6 +12,7 @@ import '../../../core/utils/money_marks.dart';
 import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/common_states.dart';
 import '../../../core/widgets/smooth_ui.dart';
+import '../../question_papers/presentation/question_papers_controller.dart';
 import '../data/exam_repository.dart';
 import 'exam_share_dialogs.dart';
 import 'exams_controller.dart';
@@ -26,6 +27,11 @@ class ExamDashboardScreen extends ConsumerWidget {
     final examAsync = ref.watch(examStreamProvider(examId));
     final progressAsync = ref.watch(examProgressStreamProvider(examId));
     final sectionsAsync = ref.watch(examSectionsStreamProvider(examId));
+    final papers = ref.watch(questionPapersListProvider).value ?? const [];
+    final linkedPaper = papers
+        .where((p) => p.linkedExamId == examId)
+        .cast<dynamic>()
+        .firstOrNull;
 
     return Scaffold(
       appBar: AppBar(
@@ -129,158 +135,167 @@ class ExamDashboardScreen extends ConsumerWidget {
             return ListView(
               padding: const EdgeInsets.all(AppSpace.md),
               children: [
-                Container(
-                  decoration: AppTheme.cardDecoration(radius: AppRadius.lg),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpace.md),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${exam.subject} • ${exam.type}',
-                                style: Theme.of(context).textTheme.titleLarge,
-                              ),
+                AppCard(
+                  radius: AppRadius.lg,
+                  padding: const EdgeInsets.all(AppSpace.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${exam.subject} • ${exam.type}',
+                              style: Theme.of(context).textTheme.titleLarge,
                             ),
-                            ExamStatusBadge(status: status),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '$dateStr  •  Code ${exam.code}  •  '
-                          '${exam.questionCount}Q × ${exam.optionCount} options',
-                          style: AppTheme.tabular(
-                            Theme.of(context).textTheme.bodySmall,
                           ),
-                        ),
-                        if (progress != null && progress.assignedStudents > 0) ...[
-                          const SizedBox(height: AppSpace.sm),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Scan progress',
-                                style: Theme.of(context).textTheme.labelSmall,
-                              ),
-                              Text(
-                                '${progress.scannedStudentsCount} / ${progress.assignedStudents} papers',
-                                style: AppTheme.tabular(
-                                  Theme.of(context)
-                                      .textTheme
-                                      .labelSmall
-                                      ?.copyWith(
-                                        color: AppTheme.textPrimary,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                ),
-                              ),
-                            ],
+                          ExamStatusBadge(status: status),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const Icon(
+                            LucideIcons.calendar,
+                            size: 14,
+                            color: AppTheme.textMuted,
                           ),
-                          const SizedBox(height: 6),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(AppRadius.pill),
-                            child: LinearProgressIndicator(
-                              minHeight: 7,
-                              value: scanFraction,
-                              backgroundColor: AppTheme.surfaceMuted,
-                              color: status == ExamStatus.approved
-                                  ? AppTheme.emerald
-                                  : AppTheme.primary,
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '$dateStr  •  Code ${exam.code}  •  '
+                              '${exam.questionCount}Q × ${exam.optionCount} options',
+                              style: AppTheme.tabular(
+                                Theme.of(context).textTheme.bodySmall,
+                              ),
                             ),
                           ),
                         ],
-                        const SizedBox(height: AppSpace.sm),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpace.sm,
-                            vertical: AppSpace.xs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isLocked
-                                ? AppTheme.primarySoft
-                                : AppTheme.surfaceMuted,
-                            borderRadius: BorderRadius.circular(AppRadius.sm),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                isLocked
-                                    ? LucideIcons.lock
-                                    : LucideIcons.lockOpen,
-                                size: 15,
-                                color: isLocked
-                                    ? AppTheme.primary
-                                    : AppTheme.textMuted,
-                              ),
-                              const SizedBox(width: AppSpace.xs),
-                              Expanded(
-                                child: Text(
-                                  isLocked
-                                      ? 'Sheet layout locked after export. Keys and marking stay editable.'
-                                      : 'Draft mode. Export sheets to lock layout.',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ),
-                            ],
-                          ),
+                      ),
+                      const SizedBox(height: AppSpace.md),
+                      Center(
+                        child: SemiCircularGauge(
+                          progress: progress != null &&
+                                  progress.assignedStudents > 0
+                              ? scanFraction
+                              : (isLocked ? 0.5 : 0.2),
+                          valueText: progress != null &&
+                                  progress.assignedStudents > 0
+                              ? '${progress.scannedStudentsCount}/${progress.assignedStudents}'
+                              : '${exam.questionCount}Q',
+                          label: progress != null &&
+                                  progress.assignedStudents > 0
+                              ? 'Papers scanned'
+                              : status.label,
+                          size: 152,
                         ),
-                        const SizedBox(height: AppSpace.sm),
-                        Wrap(
-                          spacing: AppSpace.xs,
-                          runSpacing: AppSpace.xs,
+                      ),
+                      const SizedBox(height: AppSpace.sm),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpace.sm,
+                          vertical: AppSpace.xs,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceMuted,
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                        ),
+                        child: Row(
                           children: [
-                            OutlinedButton.icon(
-                              onPressed: () => showShareExamPackageDialog(
-                                context: context,
-                                ref: ref,
-                                examId: exam.id,
-                              ),
-                              icon: const Icon(LucideIcons.share2, size: 16),
-                              label: const Text('Share exam'),
+                            Icon(
+                              isLocked
+                                  ? LucideIcons.lock
+                                  : LucideIcons.lockOpen,
+                              size: 15,
+                              color: isLocked
+                                  ? AppTheme.lime
+                                  : AppTheme.textMuted,
                             ),
-                            OutlinedButton.icon(
-                              onPressed: () => _openEditSectionsDialog(
-                                context,
-                                ref,
-                                exam,
-                                sectionsAsync.value ?? const [],
+                            const SizedBox(width: AppSpace.xs),
+                            Expanded(
+                              child: Text(
+                                isLocked
+                                    ? 'Sheet layout locked after export. Keys and marking stay editable.'
+                                    : 'Draft mode. Export sheets to lock layout.',
+                                style: Theme.of(context).textTheme.bodySmall,
                               ),
-                              icon: const Icon(
-                                LucideIcons.slidersHorizontal,
-                                size: 16,
-                              ),
-                              label: const Text('Marking scheme'),
                             ),
                           ],
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: AppSpace.sm),
+                      Wrap(
+                        spacing: AppSpace.xs,
+                        runSpacing: AppSpace.xs,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () => showShareExamPackageDialog(
+                              context: context,
+                              ref: ref,
+                              examId: exam.id,
+                            ),
+                            icon: const Icon(LucideIcons.share2, size: 16),
+                            label: const Text('Share exam'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => _openEditSectionsDialog(
+                              context,
+                              ref,
+                              exam,
+                              sectionsAsync.value ?? const [],
+                            ),
+                            icon: const Icon(
+                              LucideIcons.slidersHorizontal,
+                              size: 16,
+                            ),
+                            label: const Text('Marking scheme'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: AppSpace.lg),
                 const SectionHeader(title: 'Workflow'),
 
                 _DashboardStepCard(
+                  stepNumber: '0',
+                  icon: LucideIcons.sparkles,
+                  iconColor: const Color(0xFF365314),
+                  iconBg: AppTheme.limeSoft,
+                  title: 'AI Question Paper',
+                  subtitle: linkedPaper != null
+                      ? '${linkedPaper.title} (${linkedPaper.questions.length} MCQs)'
+                      : 'Generate EAMCET MCQs, print paper PDF & key',
+                  badgeLabel: linkedPaper != null ? 'Open' : 'AI Studio',
+                  badgeBg: AppTheme.indigoSoft,
+                  badgeFg: AppTheme.indigo,
+                  onTap: () => context.push(
+                    linkedPaper != null
+                        ? '/question-papers/${linkedPaper.id}'
+                        : '/question-papers?examId=$examId',
+                  ),
+                ),
+
+                _DashboardStepCard(
                   stepNumber: '1',
                   icon: LucideIcons.fileText,
-                  iconColor: AppTheme.indigo,
+                  iconColor: AppTheme.textPrimary,
                   iconBg: AppTheme.indigoSoft,
                   title: 'OMR sheets',
                   subtitle: progress == null
                       ? 'Preview, generate PDF and spares'
                       : '${progress.assignedStudents} students • ${progress.spareSheets} spares',
                   badgeLabel: isLocked ? 'Exported' : 'Draft',
-                  badgeBg: isLocked ? AppTheme.primarySoft : AppTheme.surfaceMuted,
-                  badgeFg: isLocked ? AppTheme.primary : AppTheme.textSecondary,
+                  badgeBg: isLocked ? AppTheme.indigoSoft : AppTheme.surfaceMuted,
+                  badgeFg: isLocked ? AppTheme.indigo : AppTheme.textSecondary,
                   onTap: () => context.push('/exams/$examId/sheets'),
                 ),
                 _DashboardStepCard(
                   stepNumber: '2',
                   icon: LucideIcons.grid2x2Check,
-                  iconColor: AppTheme.primary,
-                  iconBg: AppTheme.primarySoft,
+                  iconColor: AppTheme.textPrimary,
+                  iconBg: AppTheme.surfaceMuted,
                   title: 'Answer key',
                   subtitle: progress == null
                       ? 'Tap, paste, or scan key sheet'
@@ -291,26 +306,26 @@ class ExamDashboardScreen extends ConsumerWidget {
                       : 'Incomplete',
                   badgeBg: progress != null &&
                           progress.answerKeyCount >= progress.expectedKeyEntries
-                      ? AppTheme.emeraldSoft
+                      ? AppTheme.limeSoft
                       : AppTheme.surfaceMuted,
                   badgeFg: progress != null &&
                           progress.answerKeyCount >= progress.expectedKeyEntries
-                      ? const Color(0xFF15803D)
+                      ? const Color(0xFF365314)
                       : AppTheme.textSecondary,
                   onTap: () => context.push('/exams/$examId/key'),
                 ),
                 _DashboardStepCard(
                   stepNumber: '3',
                   icon: LucideIcons.scanLine,
-                  iconColor: AppTheme.primary,
-                  iconBg: AppTheme.primarySoft,
+                  iconColor: AppTheme.textPrimary,
+                  iconBg: AppTheme.limeSoft,
                   title: 'Scan papers',
                   subtitle: progress == null
                       ? 'Camera & photo batch scanner'
                       : '${progress.scannedStudentsCount} / ${progress.assignedStudents} scanned',
                   badgeLabel: 'Open',
-                  badgeBg: AppTheme.primarySoft,
-                  badgeFg: AppTheme.primary,
+                  badgeBg: AppTheme.limeSoft,
+                  badgeFg: const Color(0xFF365314),
                   highlight: true,
                   onTap: () => context.push('/exams/$examId/scan'),
                 ),
@@ -332,8 +347,8 @@ class ExamDashboardScreen extends ConsumerWidget {
                 _DashboardStepCard(
                   stepNumber: '5',
                   icon: LucideIcons.trophy,
-                  iconColor: AppTheme.emerald,
-                  iconBg: AppTheme.emeraldSoft,
+                  iconColor: AppTheme.textPrimary,
+                  iconBg: AppTheme.limeSoft,
                   title: 'Results & parent reports',
                   subtitle: progress == null
                       ? 'Rankings, analytics, export & WhatsApp'
@@ -341,10 +356,10 @@ class ExamDashboardScreen extends ConsumerWidget {
                   badgeLabel:
                       status == ExamStatus.approved ? 'Approved' : 'View',
                   badgeBg: status == ExamStatus.approved
-                      ? AppTheme.emeraldSoft
+                      ? AppTheme.limeSoft
                       : AppTheme.surfaceMuted,
                   badgeFg: status == ExamStatus.approved
-                      ? const Color(0xFF15803D)
+                      ? const Color(0xFF365314)
                       : AppTheme.textSecondary,
                   onTap: () => context.push('/exams/$examId/results'),
                 ),
@@ -554,14 +569,12 @@ class _DashboardStepCard extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: AppSpace.xs),
       child: PressableScale(
         onTap: onTap,
-        child: Container(
+        child: AppCard(
+          radius: AppRadius.lg,
+          borderColor: highlight
+              ? AppTheme.lime.withValues(alpha: 0.55)
+              : AppTheme.border,
           padding: const EdgeInsets.all(AppSpace.md),
-          decoration: AppTheme.cardDecoration(
-            radius: AppRadius.md,
-            borderColor: highlight
-                ? AppTheme.primary.withValues(alpha: 0.45)
-                : AppTheme.border,
-          ),
           child: Row(
             children: [
               AppIconBadge(

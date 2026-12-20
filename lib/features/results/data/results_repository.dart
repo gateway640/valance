@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/layout/sheet_layout.dart';
 import '../../exams/data/exam_repository.dart';
 
 class RankedStudentResult {
@@ -11,11 +13,106 @@ class RankedStudentResult {
     required this.rank,
     required this.examStudent,
     required this.result,
+    this.percentile = 100.0,
   });
 
   final int rank;
   final ExamStudent examStudent;
   final Result result;
+  final double percentile;
+
+  double get percentage =>
+      result.maxScore <= 0 ? 0.0 : (result.score / result.maxScore) * 100.0;
+
+  int get attempted => result.correct + result.cancelled + result.wrong;
+
+  double get accuracyPercent =>
+      attempted == 0
+          ? 0.0
+          : ((result.correct + result.cancelled) / attempted) * 100.0;
+}
+
+class ScoreBandBucket {
+  const ScoreBandBucket({
+    required this.label,
+    required this.count,
+    required this.fraction,
+  });
+
+  final String label;
+  final int count;
+  final double fraction;
+}
+
+class GroupPerformanceItem {
+  const GroupPerformanceItem({
+    required this.groupLabel,
+    required this.appearedCount,
+    required this.absentCount,
+    required this.averageHundredths,
+    required this.highestHundredths,
+    required this.averagePercent,
+  });
+
+  final String groupLabel;
+  final int appearedCount;
+  final int absentCount;
+  final int averageHundredths;
+  final int highestHundredths;
+  final double averagePercent;
+}
+
+class StudentQuestionResponse {
+  const StudentQuestionResponse({
+    required this.questionNumber,
+    required this.markedLabel,
+    required this.keyLabel,
+    required this.outcome,
+  });
+
+  final int questionNumber;
+  final String markedLabel;
+  final String keyLabel;
+
+  /// 'Correct' | 'Wrong' | 'Blank' | 'Cancelled'
+  final String outcome;
+}
+
+class StudentHistoryEntry {
+  const StudentHistoryEntry({
+    required this.examId,
+    required this.examStudentId,
+    required this.examName,
+    required this.subject,
+    required this.examDate,
+    required this.rank,
+    required this.totalAppeared,
+    required this.scoreHundredths,
+    required this.maxScoreHundredths,
+    required this.correct,
+    required this.wrong,
+    required this.blank,
+    required this.approved,
+  });
+
+  final int examId;
+  final int examStudentId;
+  final String examName;
+  final String subject;
+  final DateTime examDate;
+  final int rank;
+  final int totalAppeared;
+  final int scoreHundredths;
+  final int maxScoreHundredths;
+  final int correct;
+  final int wrong;
+  final int blank;
+  final bool approved;
+
+  double get percent =>
+      maxScoreHundredths <= 0
+          ? 0.0
+          : (scoreHundredths / maxScoreHundredths) * 100.0;
 }
 
 class QuestionAnalysisItem {
@@ -37,8 +134,34 @@ class QuestionAnalysisItem {
   final List<int> optionCounts;
   final String keyLabel;
 
+  int get nonBlankCount => (attemptedCount - blankCount).clamp(0, attemptedCount);
+
   double get accuracyPercent =>
       attemptedCount == 0 ? 0.0 : (correctCount / attemptedCount) * 100.0;
+
+  double get attemptRatePercent =>
+      attemptedCount == 0 ? 0.0 : (nonBlankCount / attemptedCount) * 100.0;
+
+  String get difficultyTag {
+    if (attemptedCount == 0) return 'No data';
+    if (accuracyPercent >= 75) return 'Easy';
+    if (accuracyPercent >= 40) return 'Moderate';
+    return 'Hard';
+  }
+
+  String get mostPickedOptionLabel {
+    if (optionCounts.isEmpty) return '-';
+    var bestIdx = -1;
+    var bestCount = 0;
+    for (var i = 0; i < optionCounts.length; i++) {
+      if (optionCounts[i] > bestCount) {
+        bestCount = optionCounts[i];
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0 || bestIdx >= SheetLayout.optionLabels.length) return '-';
+    return '${SheetLayout.optionLabels[bestIdx]} ($bestCount)';
+  }
 }
 
 class SectionAnalysisItem {
@@ -69,6 +192,7 @@ class ExamResultsOverview {
     required this.rankedResults,
     required this.absentStudents,
     required this.averageHundredths,
+    required this.medianHundredths,
     required this.highestHundredths,
     required this.lowestHundredths,
     required this.maxPossibleHundredths,
@@ -77,12 +201,17 @@ class ExamResultsOverview {
     required this.unassignedScansCount,
     required this.questionAnalysis,
     this.sectionAnalysis = const [],
+    this.stdDevMarks = 0.0,
+    this.passedCount = 0,
+    this.scoreBands = const [],
+    this.groupBreakdown = const [],
   });
 
   final Exam exam;
   final List<RankedStudentResult> rankedResults;
   final List<ExamStudent> absentStudents;
   final int averageHundredths;
+  final int medianHundredths;
   final int highestHundredths;
   final int lowestHundredths;
   final int maxPossibleHundredths;
@@ -91,6 +220,23 @@ class ExamResultsOverview {
   final int unassignedScansCount;
   final List<QuestionAnalysisItem> questionAnalysis;
   final List<SectionAnalysisItem> sectionAnalysis;
+  final double stdDevMarks;
+  final int passedCount;
+  final List<ScoreBandBucket> scoreBands;
+  final List<GroupPerformanceItem> groupBreakdown;
+
+  int get totalAssigned => rankedResults.length + absentStudents.length;
+
+  double get averagePercent =>
+      maxPossibleHundredths <= 0
+          ? 0.0
+          : (averageHundredths / maxPossibleHundredths) * 100.0;
+
+  double get passRatePercent =>
+      rankedResults.isEmpty ? 0.0 : (passedCount / rankedResults.length) * 100.0;
+
+  double get attendancePercent =>
+      totalAssigned == 0 ? 0.0 : (rankedResults.length / totalAssigned) * 100.0;
 
   bool get canApprove =>
       flaggedScansCount == 0 &&
@@ -144,7 +290,8 @@ class ResultsRepository {
     final ranked = <RankedStudentResult>[];
     var currentRank = 0;
     int? prevScore;
-    for (var i = 0; i < results.length; i++) {
+    final totalAppeared = results.length;
+    for (var i = 0; i < totalAppeared; i++) {
       final r = results[i];
       if (prevScore == null || r.score != prevScore) {
         currentRank = i + 1;
@@ -152,7 +299,18 @@ class ResultsRepository {
       }
       final es = esById[r.examStudentId];
       if (es != null) {
-        ranked.add(RankedStudentResult(rank: currentRank, examStudent: es, result: r));
+        final lessOrEqualCount =
+            results.where((other) => other.score <= r.score).length;
+        final percentile =
+            totalAppeared <= 0 ? 100.0 : (lessOrEqualCount / totalAppeared) * 100.0;
+        ranked.add(
+          RankedStudentResult(
+            rank: currentRank,
+            examStudent: es,
+            result: r,
+            percentile: percentile,
+          ),
+        );
       }
     }
 
@@ -166,19 +324,66 @@ class ResultsRepository {
         .toList();
 
     var avg = 0;
+    var median = 0;
     var highest = 0;
     var lowest = 0;
+    var stdDev = 0.0;
+    var passedCount = 0;
+
+    final bandCounts = [0, 0, 0, 0, 0];
     if (ranked.isNotEmpty) {
       var sum = 0;
       highest = ranked.first.result.score;
       lowest = ranked.first.result.score;
       for (final rr in ranked) {
-        sum += rr.result.score;
-        if (rr.result.score > highest) highest = rr.result.score;
-        if (rr.result.score < lowest) lowest = rr.result.score;
+        final sc = rr.result.score;
+        sum += sc;
+        if (sc > highest) highest = sc;
+        if (sc < lowest) lowest = sc;
+
+        final pct = rr.percentage;
+        if (pct >= 35.0) passedCount++;
+        if (pct >= 90) {
+          bandCounts[4]++;
+        } else if (pct >= 75) {
+          bandCounts[3]++;
+        } else if (pct >= 60) {
+          bandCounts[2]++;
+        } else if (pct >= 40) {
+          bandCounts[1]++;
+        } else {
+          bandCounts[0]++;
+        }
       }
       avg = (sum / ranked.length).round();
+
+      final mid = ranked.length ~/ 2;
+      if (ranked.length.isOdd) {
+        median = ranked[mid].result.score;
+      } else {
+        median = ((ranked[mid - 1].result.score + ranked[mid].result.score) / 2)
+            .round();
+      }
+
+      var sqDiffSum = 0.0;
+      final avgMarks = avg / 100.0;
+      for (final rr in ranked) {
+        final diff = (rr.result.score / 100.0) - avgMarks;
+        sqDiffSum += diff * diff;
+      }
+      stdDev = math.sqrt(sqDiffSum / ranked.length);
     }
+
+    const bandLabels = ['<40%', '40-59%', '60-74%', '75-89%', '90-100%'];
+    final maxBand = bandCounts.fold<int>(0, (m, c) => c > m ? c : m);
+    final scoreBands = [
+      for (var i = 0; i < bandLabels.length; i++)
+        ScoreBandBucket(
+          label: bandLabels[i],
+          count: bandCounts[i],
+          fraction: maxBand == 0 ? 0.0 : bandCounts[i] / maxBand,
+        ),
+    ];
 
     final sections = await _examRepo.getSections(examId);
     var maxPossible = 0;
@@ -229,11 +434,17 @@ class ResultsRepository {
       );
     }
 
+    final groupBreakdown = _computeGroupBreakdown(
+      ranked: ranked,
+      absent: absent,
+    );
+
     return ExamResultsOverview(
       exam: exam,
       rankedResults: ranked,
       absentStudents: absent,
       averageHundredths: avg,
+      medianHundredths: median,
       highestHundredths: highest,
       lowestHundredths: lowest,
       maxPossibleHundredths: maxPossible,
@@ -242,7 +453,231 @@ class ResultsRepository {
       unassignedScansCount: unassignedCount,
       questionAnalysis: analysis,
       sectionAnalysis: secAnalysis,
+      stdDevMarks: stdDev,
+      passedCount: passedCount,
+      scoreBands: scoreBands,
+      groupBreakdown: groupBreakdown,
     );
+  }
+
+  static String classGroupLabel(ExamStudent es) {
+    final parts = [
+      if (es.snapshotYear.trim().isNotEmpty) 'Y${es.snapshotYear.trim()}',
+      if (es.snapshotBranch.trim().isNotEmpty) es.snapshotBranch.trim(),
+      if (es.snapshotSection.trim().isNotEmpty)
+        'Sec ${es.snapshotSection.trim()}',
+    ];
+    return parts.isEmpty ? 'General' : parts.join(' ');
+  }
+
+  List<GroupPerformanceItem> _computeGroupBreakdown({
+    required List<RankedStudentResult> ranked,
+    required List<ExamStudent> absent,
+  }) {
+    final rankedByGroup = <String, List<RankedStudentResult>>{};
+    final absentByGroup = <String, int>{};
+
+    for (final rr in ranked) {
+      final g = classGroupLabel(rr.examStudent);
+      rankedByGroup.putIfAbsent(g, () => []).add(rr);
+    }
+    for (final ab in absent) {
+      final g = classGroupLabel(ab);
+      absentByGroup[g] = (absentByGroup[g] ?? 0) + 1;
+    }
+
+    final allGroups = {...rankedByGroup.keys, ...absentByGroup.keys}.toList()
+      ..sort();
+    final out = <GroupPerformanceItem>[];
+    for (final g in allGroups) {
+      final items = rankedByGroup[g] ?? const <RankedStudentResult>[];
+      final absCnt = absentByGroup[g] ?? 0;
+      var avgH = 0;
+      var highH = 0;
+      var avgPct = 0.0;
+      if (items.isNotEmpty) {
+        var sumH = 0;
+        var sumPct = 0.0;
+        highH = items.first.result.score;
+        for (final item in items) {
+          sumH += item.result.score;
+          sumPct += item.percentage;
+          if (item.result.score > highH) highH = item.result.score;
+        }
+        avgH = (sumH / items.length).round();
+        avgPct = sumPct / items.length;
+      }
+      out.add(
+        GroupPerformanceItem(
+          groupLabel: g,
+          appearedCount: items.length,
+          absentCount: absCnt,
+          averageHundredths: avgH,
+          highestHundredths: highH,
+          averagePercent: avgPct,
+        ),
+      );
+    }
+    return out;
+  }
+
+  Future<Map<int, List<StudentQuestionResponse>>>
+      getAllStudentQuestionResponses(int examId) async {
+    final exam = await _examRepo.getExam(examId);
+    if (exam == null) return const {};
+
+    final keyRows = await (_db.select(_db.answerKeys)
+          ..where((t) => t.examId.equals(examId)))
+        .get();
+    final keyBySetQ = <String, Map<int, ({Set<int> opts, bool cancelled})>>{};
+    for (final k in keyRows) {
+      final opts = (jsonDecode(k.correctOptions) as List<dynamic>)
+          .map((e) => (e as num).toInt())
+          .toSet();
+      keyBySetQ.putIfAbsent(k.setName, () => {})[k.question] = (
+        opts: opts,
+        cancelled: k.cancelled,
+      );
+    }
+
+    final scans = await (_db.select(_db.scans)
+          ..where((t) => t.examId.equals(examId))
+          ..where((t) => t.examStudentId.isNotNull()))
+        .get();
+    if (scans.isEmpty) return const {};
+
+    final scanIds = scans.map((s) => s.id).toList();
+    final scanById = {for (final s in scans) s.id: s};
+    final answers = await (_db.select(_db.answers)
+          ..where((t) => t.scanId.isIn(scanIds))
+          ..orderBy([(t) => OrderingTerm.asc(t.question)]))
+        .get();
+
+    final answerMapByEsQ = <int, Map<int, ({List<int> opts, String setName})>>{};
+    for (final a in answers) {
+      final scan = scanById[a.scanId];
+      if (scan == null || scan.examStudentId == null) continue;
+      final setName = exam.setCount == 0 ? 'none' : (scan.setLabel ?? 'none');
+      final chosen = (jsonDecode(a.finalOptions) as List<dynamic>)
+          .map((e) => (e as num).toInt())
+          .toList();
+      answerMapByEsQ.putIfAbsent(scan.examStudentId!, () => {})[a.question] = (
+        opts: chosen,
+        setName: setName,
+      );
+    }
+
+    String fmtOpts(Iterable<int> indices) {
+      final labels = indices
+          .where((i) => i >= 0 && i < SheetLayout.optionLabels.length)
+          .map((i) => SheetLayout.optionLabels[i])
+          .toList();
+      return labels.isEmpty ? '-' : labels.join(',');
+    }
+
+    final result = <int, List<StudentQuestionResponse>>{};
+    for (final entry in answerMapByEsQ.entries) {
+      final esId = entry.key;
+      final qMap = entry.value;
+      final defaultSet =
+          exam.setCount == 0 ? 'none' : (qMap.values.firstOrNull?.setName ?? 'none');
+
+      final rows = <StudentQuestionResponse>[];
+      for (var q = 1; q <= exam.questionCount; q++) {
+        final ans = qMap[q];
+        final chosen = ans?.opts ?? const <int>[];
+        final setName = ans?.setName ?? defaultSet;
+        final key = keyBySetQ[setName]?[q];
+
+        final markedLabel = chosen.isEmpty ? 'Blank' : fmtOpts(chosen);
+        final keyLabel = key == null
+            ? '-'
+            : (key.cancelled ? 'Cancelled' : fmtOpts(key.opts));
+
+        String outcome;
+        if (key != null && key.cancelled) {
+          outcome = 'Cancelled';
+        } else if (chosen.isEmpty) {
+          outcome = 'Blank';
+        } else if (chosen.length == 1 &&
+            key != null &&
+            key.opts.contains(chosen.first)) {
+          outcome = 'Correct';
+        } else {
+          outcome = 'Wrong';
+        }
+
+        rows.add(
+          StudentQuestionResponse(
+            questionNumber: q,
+            markedLabel: markedLabel,
+            keyLabel: keyLabel,
+            outcome: outcome,
+          ),
+        );
+      }
+      result[esId] = rows;
+    }
+    return result;
+  }
+
+  Future<List<StudentQuestionResponse>> getStudentQuestionResponses({
+    required int examId,
+    required int examStudentId,
+  }) async {
+    final all = await getAllStudentQuestionResponses(examId);
+    return all[examStudentId] ?? const [];
+  }
+
+  /// Fetches cross-exam performance history for a given student across all exams.
+  Future<List<StudentHistoryEntry>> getStudentHistory({
+    required int studentId,
+    required String pin,
+  }) async {
+    final esRows = await (_db.select(_db.examStudents)
+          ..where((t) =>
+              t.studentId.equals(studentId) | t.snapshotPin.equals(pin)))
+        .get();
+    if (esRows.isEmpty) return const [];
+
+    final examIds = esRows.map((e) => e.examId).toSet().toList();
+    final exams = await (_db.select(_db.exams)
+          ..where((t) => t.id.isIn(examIds)))
+        .get();
+    final examById = {for (final e in exams) e.id: e};
+
+    final entries = <StudentHistoryEntry>[];
+    for (final es in esRows) {
+      final exam = examById[es.examId];
+      if (exam == null) continue;
+      final overview = await getOverview(exam.id);
+      if (overview == null) continue;
+      final rr = overview.rankedResults
+          .where((r) => r.examStudent.id == es.id)
+          .firstOrNull;
+      if (rr == null) continue;
+
+      entries.add(
+        StudentHistoryEntry(
+          examId: exam.id,
+          examStudentId: es.id,
+          examName: exam.name,
+          subject: exam.subject,
+          examDate: exam.examDate,
+          rank: rr.rank,
+          totalAppeared: overview.rankedResults.length,
+          scoreHundredths: rr.result.score,
+          maxScoreHundredths: rr.result.maxScore,
+          correct: rr.result.correct + rr.result.cancelled,
+          wrong: rr.result.wrong,
+          blank: rr.result.blank,
+          approved: overview.isApproved,
+        ),
+      );
+    }
+
+    entries.sort((a, b) => a.examDate.compareTo(b.examDate));
+    return entries;
   }
 
   Future<List<QuestionAnalysisItem>> _computeQuestionAnalysis({

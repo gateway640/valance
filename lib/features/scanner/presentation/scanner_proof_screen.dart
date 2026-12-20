@@ -225,8 +225,8 @@ class _ScannerProofScreenState extends ConsumerState<ScannerProofScreen> {
                       const Spacer(),
                       const AppStatusTag(
                         label: '160Q · A–D',
-                        foreground: AppTheme.primary,
-                        background: AppTheme.primarySoft,
+                        foreground: AppTheme.indigo,
+                        background: AppTheme.indigoSoft,
                       ),
                     ],
                   ),

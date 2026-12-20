@@ -178,11 +178,11 @@ class _SheetPreviewScreenState extends ConsumerState<SheetPreviewScreen> {
             children: [
               // Print scale reminder + missing photo warning
               AppCard(
-                color: AppTheme.primarySoft,
-                borderColor: AppTheme.primary.withValues(alpha: 0.2),
+                color: AppTheme.limeSoft,
+                borderColor: AppTheme.lime.withValues(alpha: 0.28),
                 elevated: false,
                 child: const ListTile(
-                  leading: Icon(LucideIcons.printer, color: AppTheme.primary),
+                  leading: Icon(LucideIcons.printer, color: Color(0xFF365314)),
                   title: Text(
                     'Print at 100% scale (Actual Size)',
                     style: TextStyle(fontWeight: FontWeight.w600),

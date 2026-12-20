@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -334,6 +336,243 @@ class SectionHeader extends StatelessWidget {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+/// Open horseshoe arc gauge inspired by clean wellness dashboards:
+/// displays a large tabular figure + short subtitle inside a rounded leaf-green arc.
+class SemiCircularGauge extends StatelessWidget {
+  const SemiCircularGauge({
+    super.key,
+    required this.progress,
+    required this.valueText,
+    required this.label,
+    this.size = 148,
+    this.accentColor = AppTheme.lime,
+  });
+
+  final double progress;
+  final String valueText;
+  final String label;
+  final double size;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final clamped = progress.clamp(0.0, 1.0);
+    return SizedBox(
+      width: size,
+      height: size * 0.86,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          CustomPaint(
+            size: Size(size, size * 0.86),
+            painter: _SemiCircularGaugePainter(
+              progress: clamped,
+              accentColor: accentColor,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  valueText,
+                  style: AppTheme.tabular(
+                    const TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.8,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SemiCircularGaugePainter extends CustomPainter {
+  const _SemiCircularGaugePainter({
+    required this.progress,
+    required this.accentColor,
+  });
+
+  final double progress;
+  final Color accentColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const startAngle = math.pi * 0.78;
+    const sweepTotal = math.pi * 1.44;
+    const strokeW = 10.5;
+
+    final radius = (math.min(size.width, size.height) - strokeW) * 0.5;
+    final center = Offset(size.width / 2, size.height * 0.56);
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    final trackPaint = Paint()
+      ..color = AppTheme.surfaceMuted
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeW
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(rect, startAngle, sweepTotal, false, trackPaint);
+
+    if (progress > 0) {
+      final sweep = sweepTotal * progress;
+      final fillPaint = Paint()
+        ..color = accentColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeW
+        ..strokeCap = StrokeCap.round;
+      canvas.drawArc(rect, startAngle, sweep, false, fillPaint);
+
+      final tipAngle = startAngle + sweep;
+      final tip = Offset(
+        center.dx + radius * math.cos(tipAngle),
+        center.dy + radius * math.sin(tipAngle),
+      );
+      canvas.drawCircle(tip, 7.0, Paint()..color = Colors.white);
+      canvas.drawCircle(
+        tip,
+        7.0,
+        Paint()
+          ..color = accentColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.6,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SemiCircularGaugePainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.accentColor != accentColor;
+}
+
+/// Vertical capsule bar chart with rounded background tracks, highlighted leaf-green
+/// active bar, and dark tooltip pill above the highlighted item.
+class CapsuleBarChart extends StatelessWidget {
+  const CapsuleBarChart({
+    super.key,
+    required this.items,
+    this.height = 132,
+  });
+
+  final List<({String label, double fraction, String tooltip, bool highlight})> items;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final trackHeight = height - 26;
+
+    return SizedBox(
+      height: height + 34,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final item in items)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (item.highlight) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.textPrimary,
+                          borderRadius: BorderRadius.circular(AppRadius.xs),
+                        ),
+                        child: Text(
+                          item.tooltip,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.tabular(
+                            const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                    ] else
+                      const SizedBox(height: 24),
+                    SizedBox(
+                      height: trackHeight,
+                      child: Stack(
+                        alignment: Alignment.bottomCenter,
+                        children: [
+                          Container(
+                            width: 14,
+                            height: trackHeight,
+                            decoration: BoxDecoration(
+                              color: AppTheme.surfaceMuted,
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.pill),
+                            ),
+                          ),
+                          FractionallySizedBox(
+                            heightFactor: item.fraction.clamp(0.08, 1.0),
+                            child: Container(
+                              width: 14,
+                              decoration: BoxDecoration(
+                                color: item.highlight
+                                    ? AppTheme.lime
+                                    : AppTheme.borderStrong
+                                        .withValues(alpha: 0.45),
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight:
+                            item.highlight ? FontWeight.w600 : FontWeight.w500,
+                        color: item.highlight
+                            ? AppTheme.textPrimary
+                            : AppTheme.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );

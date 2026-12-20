@@ -61,17 +61,17 @@ class ScanHubScreen extends ConsumerWidget {
                   return Container(
                     padding: const EdgeInsets.all(AppSpace.sm),
                     decoration: BoxDecoration(
-                      color: AppTheme.primarySoft,
+                      color: AppTheme.limeSoft,
                       borderRadius: BorderRadius.circular(AppRadius.md),
                       border: Border.all(
-                        color: AppTheme.primary.withValues(alpha: 0.2),
+                        color: AppTheme.lime.withValues(alpha: 0.25),
                       ),
                     ),
                     child: Row(
                       children: [
                         AppIconBadge(
                           icon: LucideIcons.info,
-                          color: AppTheme.primary,
+                          color: const Color(0xFF365314),
                           background: Colors.white,
                           size: 32,
                           iconSize: 16,
@@ -105,6 +105,8 @@ class ScanHubScreen extends ConsumerWidget {
                         children: [
                           const AppIconBadge(
                             icon: LucideIcons.scanLine,
+                            color: Color(0xFF365314),
+                            background: AppTheme.limeSoft,
                             size: 42,
                             iconSize: 20,
                           ),

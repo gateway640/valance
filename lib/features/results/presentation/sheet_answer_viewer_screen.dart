@@ -185,7 +185,7 @@ class _SheetAnswerViewerScreenState
                 SizedBox(width: 8),
                 _LegendDot(color: AppTheme.warning, label: 'Flag'),
                 SizedBox(width: 8),
-                _LegendDot(color: AppTheme.primary, label: 'Key'),
+                _LegendDot(color: Color(0xFF2563EB), label: 'Key'),
               ],
             ),
           ),
@@ -198,7 +198,7 @@ class _SheetAnswerViewerScreenState
             height: 24,
             child: CircularProgressIndicator(
               strokeWidth: 2.2,
-              color: AppTheme.primary,
+              color: AppTheme.lime,
             ),
           ),
         ),
@@ -225,7 +225,7 @@ class _SheetAnswerViewerScreenState
                     height: 24,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.2,
-                      color: AppTheme.primary,
+                      color: AppTheme.lime,
                     ),
                   ),
                 );

@@ -32,8 +32,48 @@ class ResultsController extends Notifier<AsyncValue<void>> {
     return ref.read(examRepositoryProvider).recalculateAllResults(examId);
   }
 
-  String buildCsv(ExamResultsOverview overview) {
-    return ResultsExporter.toCsv(overview);
+  String buildCsv(
+    ExamResultsOverview overview, {
+    String? classGroupFilter,
+  }) {
+    return ResultsExporter.toCsv(overview, classGroupFilter: classGroupFilter);
+  }
+
+  Future<String> buildSingleStudentCsv({
+    required ExamResultsOverview overview,
+    required RankedStudentResult studentResult,
+  }) async {
+    final responses = await ref
+        .read(resultsRepositoryProvider)
+        .getStudentQuestionResponses(
+          examId: overview.exam.id,
+          examStudentId: studentResult.examStudent.id,
+        );
+    return ResultsExporter.toSingleStudentCsv(
+      overview: overview,
+      studentResult: studentResult,
+      questionResponses: responses,
+    );
+  }
+
+  Future<Uint8List> buildAllStudentsSeparateCsvZip(
+    ExamResultsOverview overview,
+  ) async {
+    final responses = await ref
+        .read(resultsRepositoryProvider)
+        .getAllStudentQuestionResponses(overview.exam.id);
+    return ResultsExporter.toAllStudentsSeparateCsvZipBytes(
+      overview: overview,
+      responsesByExamStudentId: responses,
+    );
+  }
+
+  Uint8List buildSplitByClassCsvZip(ExamResultsOverview overview) {
+    return ResultsExporter.toSplitByClassCsvZipBytes(overview);
+  }
+
+  String buildQuestionAnalysisCsv(ExamResultsOverview overview) {
+    return ResultsExporter.toQuestionAnalysisCsv(overview);
   }
 
   Uint8List buildExcel(ExamResultsOverview overview) {

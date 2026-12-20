@@ -1,19 +1,28 @@
+import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path/path.dart' as p;
+import 'package:share_plus/share_plus.dart';
 
+import '../../../app/providers.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/media_store.dart';
+import '../../../core/utils/money_marks.dart';
 import '../../../core/utils/phone_normalizer.dart';
 import '../../../core/widgets/app_controls.dart';
 import '../../../core/widgets/common_states.dart';
 import '../../../core/widgets/local_image.dart';
 import '../../../core/widgets/smooth_ui.dart';
+import '../../results/data/results_repository.dart';
+import '../../results/domain/results_exporter.dart';
 import '../data/student_repository.dart';
 import 'student_import_dialog.dart';
 import 'students_controller.dart';
@@ -53,6 +62,216 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
         ),
       );
     }
+  }
+
+  Future<void> _openStudentAnalyticsSheet(Student s) async {
+    final historyFuture = ref.read(resultsRepositoryProvider).getStudentHistory(
+          studentId: s.id,
+          pin: s.pin,
+        );
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.72,
+        minChildSize: 0.45,
+        maxChildSize: 0.92,
+        expand: false,
+        builder: (_, scrollCtrl) => SafeArea(
+          child: FutureBuilder<List<StudentHistoryEntry>>(
+            future: historyFuture,
+            builder: (_, snap) {
+              if (snap.connectionState == ConnectionState.waiting) {
+                return const Padding(
+                  padding: EdgeInsets.all(AppSpace.xl),
+                  child: SmoothLoadingView(label: 'Loading student analytics'),
+                );
+              }
+              final entries = snap.data ?? const [];
+              final avgPct = entries.isEmpty
+                  ? 0.0
+                  : entries.map((e) => e.percent).reduce((a, b) => a + b) /
+                      entries.length;
+              final bestRank = entries.isEmpty
+                  ? 0
+                  : entries
+                      .map((e) => e.rank)
+                      .reduce((a, b) => a < b ? a : b);
+
+              var bestIdx = 0;
+              for (var i = 1; i < entries.length; i++) {
+                if (entries[i].percent > entries[bestIdx].percent) bestIdx = i;
+              }
+
+              return ListView(
+                controller: scrollCtrl,
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpace.md,
+                  0,
+                  AppSpace.md,
+                  AppSpace.lg,
+                ),
+                children: [
+                  Text(
+                    s.name,
+                    style: Theme.of(ctx).textTheme.titleLarge,
+                  ),
+                  Text(
+                    '${s.pin} • Y${s.year} ${s.branch} ${s.classSection}',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: AppSpace.md),
+                  if (entries.isEmpty)
+                    const AppCard(
+                      radius: AppRadius.lg,
+                      child: EmptyStateView(
+                        icon: LucideIcons.chartColumn,
+                        title: 'No exam records yet',
+                        subtitle:
+                            'Scan this student in an exam to see marks trend, rankings, and CSV history.',
+                      ),
+                    )
+                  else ...[
+                    AppCard(
+                      radius: AppRadius.lg,
+                      padding: const EdgeInsets.all(AppSpace.md),
+                      child: Column(
+                        children: [
+                          SemiCircularGauge(
+                            progress: (avgPct / 100.0).clamp(0.0, 1.0),
+                            valueText: '${avgPct.toStringAsFixed(0)}%',
+                            label: 'Average across ${entries.length} exam(s)',
+                            size: 142,
+                          ),
+                          const SizedBox(height: AppSpace.sm),
+                          Wrap(
+                            spacing: AppSpace.xs,
+                            runSpacing: AppSpace.xs,
+                            children: [
+                              AppStatusTag(
+                                label: 'Exams: ${entries.length}',
+                                foreground: AppTheme.indigo,
+                                background: AppTheme.indigoSoft,
+                              ),
+                              AppStatusTag(
+                                label: 'Best Rank: #$bestRank',
+                                foreground: const Color(0xFF365314),
+                                background: AppTheme.limeSoft,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    AppCard(
+                      radius: AppRadius.lg,
+                      padding: const EdgeInsets.all(AppSpace.md),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Score progression',
+                            style: Theme.of(ctx).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: AppSpace.sm),
+                          CapsuleBarChart(
+                            height: 118,
+                            items: [
+                              for (var i = 0; i < entries.length; i++)
+                                (
+                                  label: entries[i].examName.length > 8
+                                      ? entries[i].examName.substring(0, 8)
+                                      : entries[i].examName,
+                                  fraction:
+                                      (entries[i].percent / 100.0).clamp(0.0, 1.0),
+                                  tooltip:
+                                      '${entries[i].percent.toStringAsFixed(0)}%',
+                                  highlight: i == bestIdx,
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final csv = ResultsExporter.toStudentHistoryCsv(
+                                pin: s.pin,
+                                studentName: s.name,
+                                entries: entries,
+                              );
+                              final safePin = s.pin
+                                  .replaceAll(RegExp(r'[^A-Za-z0-9_\-]+'), '_');
+                              final fileName = '${safePin}_marks_history.csv';
+                              final bytes = Uint8List.fromList(utf8.encode(csv));
+                              final path = await FilePicker.saveFile(
+                                fileName: fileName,
+                                bytes: bytes,
+                                mimeType: 'text/csv',
+                              );
+                              if (path == null) {
+                                await SharePlus.instance.share(
+                                  ShareParams(
+                                    files: [
+                                      XFile.fromData(
+                                        bytes,
+                                        mimeType: 'text/csv',
+                                        name: fileName,
+                                      ),
+                                    ],
+                                    subject: fileName,
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(LucideIcons.download, size: 16),
+                            label: const Text('Download History CSV'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    for (final entry in entries.reversed)
+                      AppCard(
+                        margin: const EdgeInsets.only(bottom: AppSpace.xs),
+                        child: ListTile(
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            context.push('/sheet-viewer/${entry.examStudentId}');
+                          },
+                          title: Text(
+                            entry.examName,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            '${DateFormat('dd MMM yyyy').format(entry.examDate)} • Rank #${entry.rank}/${entry.totalAppeared}',
+                            style: Theme.of(ctx).textTheme.bodySmall,
+                          ),
+                          trailing: Text(
+                            '${MarksUtils.formatHundredths(entry.scoreHundredths)}/${MarksUtils.formatHundredths(entry.maxScoreHundredths)} (${entry.percent.toStringAsFixed(0)}%)',
+                            style: AppTheme.tabular(
+                              const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _loadSampleStudents() async {
@@ -160,10 +379,10 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                       ),
                       padding: const EdgeInsets.all(AppSpace.sm),
                       decoration: BoxDecoration(
-                        color: AppTheme.primarySoft,
+                        color: AppTheme.limeSoft,
                         borderRadius: BorderRadius.circular(AppRadius.sm),
                         border: Border.all(
-                          color: AppTheme.primary.withValues(alpha: 0.2),
+                          color: AppTheme.lime.withValues(alpha: 0.3),
                         ),
                       ),
                       child: Row(
@@ -173,7 +392,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                             height: 16,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: AppTheme.primary,
+                              color: AppTheme.lime,
                             ),
                           ),
                           const SizedBox(width: AppSpace.sm),
@@ -414,7 +633,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                                       leading: StoredMediaAvatar(
                                         path: s.photoPath,
                                         radius: 20,
-                                        backgroundColor: AppTheme.primarySoft,
+                                        backgroundColor: AppTheme.indigoSoft,
                                         fallback: Text(
                                           s.name.isEmpty
                                               ? '?'
@@ -422,7 +641,7 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                                           style: const TextStyle(
                                             fontWeight: FontWeight.w700,
                                             fontSize: 14,
-                                            color: AppTheme.primary,
+                                            color: AppTheme.indigo,
                                           ),
                                         ),
                                       ),
@@ -448,18 +667,34 @@ class _StudentsScreenState extends ConsumerState<StudentsScreen> {
                                                 ? LucideIcons.shieldCheck
                                                 : LucideIcons.bellOff,
                                             color: s.consent
-                                                ? const Color(0xFF15803D)
+                                                ? const Color(0xFF365314)
                                                 : AppTheme.textMuted,
                                             background: s.consent
-                                                ? AppTheme.emeraldSoft
+                                                ? AppTheme.limeSoft
                                                 : AppTheme.surfaceMuted,
-                                            size: 30,
-                                            iconSize: 15,
+                                            size: 28,
+                                            iconSize: 14,
                                           ),
-                                          const SizedBox(width: AppSpace.xs),
+                                          const SizedBox(width: 2),
+                                          IconButton(
+                                            tooltip: 'Student analytics',
+                                            padding: EdgeInsets.zero,
+                                            constraints:
+                                                const BoxConstraints.tightFor(
+                                              width: 30,
+                                              height: 30,
+                                            ),
+                                            icon: const Icon(
+                                              LucideIcons.chartColumn,
+                                              size: 16,
+                                              color: AppTheme.indigo,
+                                            ),
+                                            onPressed: () =>
+                                                _openStudentAnalyticsSheet(s),
+                                          ),
                                           const Icon(
                                             LucideIcons.pencil,
-                                            size: 16,
+                                            size: 15,
                                             color: AppTheme.textMuted,
                                           ),
                                         ],

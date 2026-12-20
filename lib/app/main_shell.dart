@@ -37,22 +37,22 @@ class MainShell extends StatelessWidget {
                   selectedIndex: currentIndex,
                   onDestinationSelected: _onTap,
                   backgroundColor: AppTheme.surface,
-                  indicatorColor: AppTheme.primarySoft,
+                  indicatorColor: AppTheme.limeSoft,
                   indicatorShape: const StadiumBorder(),
                   labelType: NavigationRailLabelType.all,
                   selectedIconTheme:
-                      const IconThemeData(color: AppTheme.primary, size: 20),
+                      const IconThemeData(color: AppTheme.textPrimary, size: 20),
                   unselectedIconTheme:
                       const IconThemeData(color: AppTheme.textMuted, size: 20),
                   selectedLabelTextStyle: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.primary,
+                    color: AppTheme.textPrimary,
                   ),
                   unselectedLabelTextStyle: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
-                    color: AppTheme.textSecondary,
+                    color: AppTheme.textMuted,
                   ),
                   destinations: const [
                     NavigationRailDestination(
@@ -91,24 +91,25 @@ class MainShell extends StatelessWidget {
               border: Border(
                 top: BorderSide(color: AppTheme.border, width: 1),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x0A0F172A),
-                  blurRadius: 16,
-                  offset: Offset(0, -4),
-                ),
-              ],
             ),
             child: NavigationBar(
               selectedIndex: currentIndex,
               onDestinationSelected: _onTap,
-              height: 68,
+              height: 66,
               backgroundColor: AppTheme.surface,
               elevation: 0,
               surfaceTintColor: Colors.transparent,
-              indicatorColor: AppTheme.primarySoft,
-              indicatorShape: const StadiumBorder(),
+              indicatorColor: Colors.transparent,
               labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              labelTextStyle: WidgetStateProperty.resolveWith((states) {
+                final selected = states.contains(WidgetState.selected);
+                return TextStyle(
+                  fontFamily: 'ValanceSans',
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? AppTheme.textPrimary : AppTheme.textMuted,
+                );
+              }),
               destinations: const [
                 NavigationDestination(
                   icon: Icon(
@@ -118,8 +119,8 @@ class MainShell extends StatelessWidget {
                   ),
                   selectedIcon: Icon(
                     LucideIcons.house,
-                    size: 20,
-                    color: AppTheme.primary,
+                    size: 21,
+                    color: AppTheme.textPrimary,
                   ),
                   label: 'Home',
                 ),
@@ -131,8 +132,8 @@ class MainShell extends StatelessWidget {
                   ),
                   selectedIcon: Icon(
                     LucideIcons.users,
-                    size: 20,
-                    color: AppTheme.primary,
+                    size: 21,
+                    color: AppTheme.textPrimary,
                   ),
                   label: 'Students',
                 ),
@@ -144,8 +145,8 @@ class MainShell extends StatelessWidget {
                   ),
                   selectedIcon: Icon(
                     LucideIcons.scanLine,
-                    size: 20,
-                    color: AppTheme.primary,
+                    size: 21,
+                    color: AppTheme.textPrimary,
                   ),
                   label: 'Scan',
                 ),

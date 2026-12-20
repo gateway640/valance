@@ -373,8 +373,8 @@ class _ReviewScanCard extends ConsumerWidget {
                                 else if (ans.reviewed)
                                   const AppStatusTag(
                                     label: 'Reviewed',
-                                    foreground: AppTheme.primary,
-                                    background: AppTheme.primarySoft,
+                                    foreground: AppTheme.indigo,
+                                    background: AppTheme.indigoSoft,
                                   ),
                                 const Spacer(),
                                 Text(

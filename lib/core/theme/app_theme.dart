@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// 4-point grid spacing tokens used consistently across margins, paddings, and gutters.
 class AppSpace {
@@ -26,26 +27,37 @@ class AppRadius {
   static const double pill = 999;
 }
 
-/// Clean modern Paper & Cobalt design system with elevated cards,
-/// layered ambient shadows, and fully rounded pill controls.
+/// Clean minimalist Light UI palette inspired by calm organic wellness UIs:
+/// Pure white cards, whisper-gray canvas, fresh leaf-green & soft lavender accents,
+/// obsidian ink CTAs, and fully rounded pill controls.
 class AppTheme {
   AppTheme._();
 
-  static const Color canvas = Color(0xFFF4F6FA);
+  static const Color canvas = Color(0xFFFAFBF9);
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceMuted = Color(0xFFF1F5F9);
-  static const Color border = Color(0xFFE6EAF0);
-  static const Color borderStrong = Color(0xFFCBD5E1);
-  static const Color primary = Color(0xFF2563EB);
-  static const Color primaryDark = Color(0xFF1D4ED8);
-  static const Color primarySoft = Color(0xFFEFF6FF);
-  static const Color indigo = Color(0xFF6366F1);
-  static const Color indigoSoft = Color(0xFFEEF2FF);
-  static const Color emerald = Color(0xFF16A34A);
-  static const Color emeraldSoft = Color(0xFFDCFCE7);
-  static const Color textPrimary = Color(0xFF0F172A);
-  static const Color textSecondary = Color(0xFF475569);
-  static const Color textMuted = Color(0xFF64748B);
+  static const Color surfaceMuted = Color(0xFFF3F4F1);
+  static const Color border = Color(0xFFE8EAE5);
+  static const Color borderStrong = Color(0xFFD1D5CE);
+
+  // Obsidian ink as primary CTA/active ink for crisp contrast on airy light UI
+  static const Color primary = Color(0xFF18181B);
+  static const Color primaryDark = Color(0xFF09090B);
+  static const Color primarySoft = Color(0xFFF3F4F1);
+
+  // Fresh leaf/olive green signature accent (gauges, active bars, positive metrics)
+  static const Color lime = Color(0xFF72A81A);
+  static const Color limeSoft = Color(0xFFEBF4D3);
+
+  // Soft pastel lavender secondary accent
+  static const Color indigo = Color(0xFF6E4FD6);
+  static const Color indigoSoft = Color(0xFFF1ECFB);
+
+  static const Color emerald = Color(0xFF6BA216);
+  static const Color emeraldSoft = Color(0xFFEBF4D3);
+
+  static const Color textPrimary = Color(0xFF18181B);
+  static const Color textSecondary = Color(0xFF52525B);
+  static const Color textMuted = Color(0xFF71717A);
   static const Color danger = Color(0xFFDC2626);
   static const Color dangerSoft = Color(0xFFFEE2E2);
   static const Color warning = Color(0xFFD97706);
@@ -53,29 +65,24 @@ class AppTheme {
 
   static const List<BoxShadow> cardShadow = [
     BoxShadow(
-      color: Color(0x0A0F172A),
-      blurRadius: 16,
+      color: Color(0x0618181B),
+      blurRadius: 14,
       offset: Offset(0, 4),
-    ),
-    BoxShadow(
-      color: Color(0x050F172A),
-      blurRadius: 4,
-      offset: Offset(0, 1),
     ),
   ];
 
   static const List<BoxShadow> heroShadow = [
     BoxShadow(
-      color: Color(0x2E2563EB),
-      blurRadius: 20,
-      offset: Offset(0, 8),
+      color: Color(0x1418181B),
+      blurRadius: 16,
+      offset: Offset(0, 6),
     ),
   ];
 
   static BoxDecoration cardDecoration({
     Color color = surface,
     Color borderColor = border,
-    double radius = AppRadius.md,
+    double radius = AppRadius.lg,
     bool elevated = true,
   }) {
     return BoxDecoration(
@@ -99,23 +106,23 @@ class AppTheme {
 
   static ThemeData light() {
     final baseScheme = ColorScheme.fromSeed(
-      seedColor: primary,
+      seedColor: lime,
       brightness: Brightness.light,
       surface: surface,
       primary: primary,
-      secondary: emerald,
+      secondary: lime,
       error: danger,
     ).copyWith(
       surface: surface,
       surfaceContainerLowest: surface,
-      surfaceContainerLow: const Color(0xFFFAFBFD),
+      surfaceContainerLow: const Color(0xFFFCFCFA),
       surfaceContainer: surfaceMuted,
-      surfaceContainerHigh: const Color(0xFFE9EEF5),
-      surfaceContainerHighest: const Color(0xFFE2E8F0),
-      primaryContainer: primarySoft,
-      onPrimaryContainer: primary,
-      secondaryContainer: emeraldSoft,
-      onSecondaryContainer: const Color(0xFF14532D),
+      surfaceContainerHigh: const Color(0xFFECEEE9),
+      surfaceContainerHighest: const Color(0xFFE4E7E0),
+      primaryContainer: limeSoft,
+      onPrimaryContainer: const Color(0xFF2B4109),
+      secondaryContainer: limeSoft,
+      onSecondaryContainer: const Color(0xFF2B4109),
       errorContainer: dangerSoft,
       onErrorContainer: const Color(0xFF991B1B),
       tertiaryContainer: warningSoft,
@@ -147,6 +154,43 @@ class AppTheme {
           TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
         },
       ),
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (context) {
+          final isLightOnDark = IconTheme.of(context).color == Colors.white;
+          if (isLightOnDark) {
+            return Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.22),
+                ),
+              ),
+              child: const Icon(
+                LucideIcons.chevronLeft,
+                size: 19,
+                color: Colors.white,
+              ),
+            );
+          }
+          return Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: border),
+            ),
+            child: const Icon(
+              LucideIcons.chevronLeft,
+              size: 19,
+              color: textPrimary,
+            ),
+          );
+        },
+      ),
       iconTheme: const IconThemeData(
         size: 18,
         color: textSecondary,
@@ -166,9 +210,9 @@ class AppTheme {
         titleSpacing: AppSpace.md,
         titleTextStyle: TextStyle(
           fontFamily: 'ValanceSans',
-          fontSize: 19,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.3,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.4,
           color: textPrimary,
         ),
         iconTheme: IconThemeData(
@@ -182,7 +226,7 @@ class AppTheme {
         margin: EdgeInsets.zero,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
           side: const BorderSide(color: border, width: 1),
         ),
       ),
@@ -190,9 +234,9 @@ class AppTheme {
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
         elevation: 6,
-        shadowColor: const Color(0x140F172A),
+        shadowColor: const Color(0x1418181B),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
+          borderRadius: BorderRadius.circular(AppRadius.xl),
           side: const BorderSide(color: border, width: 1),
         ),
       ),
@@ -200,7 +244,7 @@ class AppTheme {
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
         elevation: 8,
-        shadowColor: Color(0x1A0F172A),
+        shadowColor: Color(0x1418181B),
         showDragHandle: true,
         dragHandleColor: borderStrong,
         shape: RoundedRectangleBorder(
@@ -213,7 +257,7 @@ class AppTheme {
         color: surface,
         surfaceTintColor: Colors.transparent,
         elevation: 6,
-        shadowColor: const Color(0x1A0F172A),
+        shadowColor: const Color(0x1418181B),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
           side: const BorderSide(color: border, width: 1),
@@ -266,7 +310,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: primary, width: 1.6),
+          borderSide: const BorderSide(color: lime, width: 1.6),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
@@ -283,6 +327,8 @@ class AppTheme {
           padding: buttonPadding,
           minimumSize: const Size(0, 46),
           elevation: 0,
+          backgroundColor: primary,
+          foregroundColor: Colors.white,
           textStyle: const TextStyle(
             fontFamily: 'ValanceSans',
             fontSize: 14,
@@ -312,6 +358,7 @@ class AppTheme {
             horizontal: 14,
             vertical: 10,
           ),
+          foregroundColor: textPrimary,
           textStyle: const TextStyle(
             fontFamily: 'ValanceSans',
             fontSize: 14,
@@ -323,8 +370,8 @@ class AppTheme {
         shape: pillShape,
         side: const BorderSide(color: border),
         backgroundColor: surface,
-        selectedColor: primarySoft,
-        checkmarkColor: primary,
+        selectedColor: limeSoft,
+        checkmarkColor: const Color(0xFF3F6212),
         labelStyle: const TextStyle(
           fontFamily: 'ValanceSans',
           fontSize: 12.5,
@@ -349,7 +396,7 @@ class AppTheme {
           return textMuted;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return primary;
+          if (states.contains(WidgetState.selected)) return lime;
           return surfaceMuted;
         }),
         trackOutlineColor: WidgetStateProperty.resolveWith((states) {
@@ -367,9 +414,9 @@ class AppTheme {
         ),
       ),
       tabBarTheme: const TabBarThemeData(
-        labelColor: primary,
+        labelColor: textPrimary,
         unselectedLabelColor: textMuted,
-        indicatorColor: primary,
+        indicatorColor: lime,
         dividerColor: border,
         labelStyle: TextStyle(
           fontFamily: 'ValanceSans',
@@ -384,15 +431,15 @@ class AppTheme {
       ),
       textTheme: const TextTheme(
         headlineMedium: TextStyle(
-          fontSize: 24,
+          fontSize: 25,
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.5,
+          letterSpacing: -0.6,
           color: textPrimary,
         ),
         headlineSmall: TextStyle(
           fontSize: 20,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.3,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.35,
           color: textPrimary,
         ),
         titleLarge: TextStyle(

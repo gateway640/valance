@@ -204,12 +204,12 @@ class _AppSelectPickerSheetState<T> extends State<_AppSelectPickerSheet<T>> {
                       ),
                       decoration: BoxDecoration(
                         color: selected
-                            ? AppTheme.primarySoft
+                            ? AppTheme.limeSoft
                             : Colors.transparent,
                         borderRadius: BorderRadius.circular(AppRadius.sm),
                         border: selected
                             ? Border.all(
-                                color: AppTheme.primary.withValues(alpha: 0.25),
+                                color: AppTheme.lime.withValues(alpha: 0.35),
                               )
                             : null,
                       ),
@@ -220,7 +220,7 @@ class _AppSelectPickerSheetState<T> extends State<_AppSelectPickerSheet<T>> {
                               opt.icon,
                               size: 18,
                               color: selected
-                                  ? AppTheme.primary
+                                  ? AppTheme.textPrimary
                                   : AppTheme.textSecondary,
                             ),
                             const SizedBox(width: AppSpace.sm),
@@ -236,9 +236,7 @@ class _AppSelectPickerSheetState<T> extends State<_AppSelectPickerSheet<T>> {
                                     fontWeight: selected
                                         ? FontWeight.w600
                                         : FontWeight.w500,
-                                    color: selected
-                                        ? AppTheme.primary
-                                        : AppTheme.textPrimary,
+                                    color: AppTheme.textPrimary,
                                   ),
                                 ),
                                 if (opt.subtitle != null &&
@@ -256,7 +254,7 @@ class _AppSelectPickerSheetState<T> extends State<_AppSelectPickerSheet<T>> {
                             const Icon(
                               LucideIcons.check,
                               size: 18,
-                              color: AppTheme.primary,
+                              color: AppTheme.lime,
                             ),
                         ],
                       ),

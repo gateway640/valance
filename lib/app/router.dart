@@ -6,6 +6,9 @@ import '../features/exams/presentation/create_exam_screen.dart';
 import '../features/exams/presentation/exam_dashboard_screen.dart';
 import '../features/exams/presentation/home_screen.dart';
 import '../features/messaging/presentation/send_screen.dart';
+import '../features/question_papers/presentation/create_question_paper_screen.dart';
+import '../features/question_papers/presentation/question_paper_detail_screen.dart';
+import '../features/question_papers/presentation/question_papers_screen.dart';
 import '../features/results/presentation/results_screen.dart';
 import '../features/results/presentation/sheet_answer_viewer_screen.dart';
 import '../features/scanner/presentation/answer_key_screen.dart';
@@ -84,7 +87,39 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/exams/create',
         parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const CreateExamScreen(),
+        builder: (context, state) => CreateExamScreen(
+          initialPaperId: state.uri.queryParameters['paperId'],
+        ),
+      ),
+      GoRoute(
+        path: '/question-papers',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          final examId =
+              int.tryParse(state.uri.queryParameters['examId'] ?? '');
+          return QuestionPapersScreen(examId: examId);
+        },
+      ),
+      GoRoute(
+        path: '/question-papers/new',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          final examId =
+              int.tryParse(state.uri.queryParameters['examId'] ?? '');
+          return CreateQuestionPaperScreen(examId: examId);
+        },
+      ),
+      GoRoute(
+        path: '/question-papers/:paperId',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['paperId'] ?? '';
+          final initialTab = state.uri.queryParameters['tab'] == 'blueprint' ? 1 : 0;
+          return QuestionPaperDetailScreen(
+            paperId: id,
+            initialTabIndex: initialTab,
+          );
+        },
       ),
       GoRoute(
         path: '/exams/:examId',

@@ -118,16 +118,16 @@ class _AppLockGateState extends ConsumerState<_AppLockGate> {
                     width: 64,
                     height: 64,
                     decoration: BoxDecoration(
-                      color: AppTheme.primarySoft,
+                      color: AppTheme.limeSoft,
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: AppTheme.primary.withValues(alpha: 0.2),
+                        color: AppTheme.lime.withValues(alpha: 0.35),
                       ),
                     ),
                     child: const Icon(
                       LucideIcons.lock,
                       size: 26,
-                      color: AppTheme.primary,
+                      color: Color(0xFF365314),
                     ),
                   ),
                   const SizedBox(height: AppSpace.md),
